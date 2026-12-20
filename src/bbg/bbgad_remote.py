@@ -14,7 +14,8 @@ a restart cannot rebuild from the caster and the local logs.
        a JSON line per decision to --log; a health report.
 
 Times.  A mark's time is the producer's PHC time, which on a no-GNSS clock is wrong by the very error being estimated.  So
-the message carries `t_phc_ns` (the set's PHC time) and `phase_ns` (the PHC's error, PHC - GPS, at that PHC time) and keeps
+the message carries `t_phc_ns` (decide()'s epoch: the most precise mark's PHC time, every other mark carried there by the
+watermark's own rate, `phc_rate_ppb`) and `phase_ns` (the PHC's error, PHC - GPS, at that PHC time) and keeps
 them apart from `t`, the host's REALTIME at send (for transit latency only).  Nothing here subtracts a PHC time from a
 REALTIME one, and bbgld must not either (the cold-start run's blind rule).  Correction ages come from the message's own two
 stamps plus the time since receipt on the MONOTONIC clock: no local wall clock enters a decision.
@@ -124,7 +125,9 @@ def to_obs(m):
     sd = math.sqrt(float(m["sd_ns"]) ** 2 + sum(float(v) ** 2 for v in sysd.values()))
     return {"sigclock": m.get("sigclock"), "freq_hz": m.get("freq_hz"), "mark_ns": int(m["mark_gps_ns"]),
             "label_gps_ns": m.get("label_gps_ns"), "sd_ns": sd, "wms_verdict": m.get("wms_verdict"), "t_phc_ns": int(m["t_gps_ns"]),
-            "capture_id": m.get("capture_id"), "producer": m.get("producer")}
+            "capture_id": m.get("capture_id"), "producer": m.get("producer"),
+            # the watermark's rate in this capture: decide() carries every mark of a set to ONE epoch with it (Survey, 2026-12-20)
+            "frame_rate_ppb": m.get("frame_rate_ppb"), "frame_rate_sd_ppb": m.get("frame_rate_sd_ppb"), "wm_rate_sd_ppb": m.get("wm_rate_sd_ppb")}
 
 
 def group_sets(obs, group_s):
@@ -146,8 +149,13 @@ def decide_set(obs, corrs, owners, policy=None, nts=None):
     # the corrections' own published sd (a BIAS common to every decision until the correction changes; bbgld's gate adds it to
     # the KF's sd rather than letting repeated decisions average it away, Hardy 2026-12-18)
     sds = [float(corrs[n].get("sd_theta_ns") or 0.0) for n in used]
-    t_phc = max(o["t_phc_ns"] for o in obs)
-    msg = {"t": time.time(), "t_phc_ns": t_phc, "ok": bool(d["ok"]), "why": d.get("why"),
+    # t_phc_ns is the PHC time the phase is FOR: decide()'s epoch, the most precise mark's own time, every other mark carried
+    # there by phc_rate_ppb (Survey, 2026-12-20).  Before the carry it was the latest mark, and the phase a mean over marks seconds
+    # apart.  t_phc_first_ns is the earliest mark of the set (a capture that straddled a step is judged by it)
+    ep = d.get("epoch_phc_ns")
+    t_phc = int(ep) if ep is not None else max(o["t_phc_ns"] for o in obs)
+    msg = {"t": time.time(), "t_phc_ns": t_phc, "t_phc_first_ns": min(o["t_phc_ns"] for o in obs), "ok": bool(d["ok"]), "why": d.get("why"),
+           "phc_rate_ppb": d.get("phc_rate_ppb"), "phc_rate_sd_ppb": d.get("phc_rate_sd_ppb"),
            "n_obs": len(obs), "stations": sorted({o["sigclock"] for o in obs if o.get("sigclock")}),
            "corr_age_s_max": (max(ages) if ages else None), "corr_sd_ns_max": (max(sds) if sds else None),
            "n_refusals": len(d.get("refusals", [])), "refusals": [r.get("refused") for r in d.get("refusals", [])][:8],
@@ -333,10 +341,14 @@ def _selftest():
     assert all(abs(c0[k]["age_s"] - 60.0) < 2.0 for k in c0) and c0["RF12"]["observable_code"] == 4, c0["RF12"]
     # the marks log: one capture set at the hidden error E, written by two "arms"
     def mark(sc, P, g, sd, label, t_off_ns=0):
-        n = int((T - g) / P) + 3; lab = g + n * P
+        # the frame that ARRIVES just after T + t_off (true arrival = label + B), so a set's marks sit seconds apart in PHC time as
+        # a capture's do; t_gps_ns is the mark's own PHC time, as both arms write it.  (Before the epoch carry the label was counted
+        # from T, which put HD-A's mark three hours from the others; nothing then depended on a mark's time.)  The PHC is held
+        # still and the stations on frequency, so the watermark's frame rate is 0
+        n = int((T + t_off_ns - Fraction(B[sc]) - g) / P) + 1; lab = g + n * P
         m = int(lab + Fraction(B[sc]) + E + Fraction(sd * 0.3))
         return R.mark_to_json({"producer": "TimeHat", "sigclock": sc, "observable": 3 if P == TF else 4, "freq_hz": FREQ[sc],
-                               "t_gps_ns": T + E.numerator // E.denominator + t_off_ns, "mark_gps_ns": m,
+                               "t_gps_ns": m, "mark_gps_ns": m, "frame_rate_ppb": 0.0, "frame_rate_sd_ppb": 2.0, "wm_rate_sd_ppb": 1.0,
                                "label_gps_ns": lab if label else None, "sd_ns": sd, "wms_verdict": "PASS", "wms_id": f"w-{sc}",
                                "capture_id": f"c-{sc}", "chain": "airspy6", "systematic_sd_ns": {"band_delay": 2.0}}) + "\n"
     with tempfile.TemporaryDirectory() as td:
@@ -360,7 +372,10 @@ def _selftest():
         assert abs(m["phase_ns"] - float(E)) < 60 and m["sd_ns"] < 25 and m["n_owners"] == 2 and m["label"] == "HD-A", m
         assert m["would_open"] and Fraction(m["phase_frac"]) == Fraction(m["phase_frac"]) and m["corr_age_s_max"] < 70, m
         assert m["corr_sd_ns_max"] == 50.0, m          # HD-A/HD-B published at 50 ns, RF12 at 10: the max is what bbgld's gate adds
-        assert "t_phc_ns" in m and m["t_phc_ns"] == T + E.numerator // E.denominator + 4 * 10 ** 9, m
+        # the stamp is decide()'s epoch: RF12's own mark (the most precise), written 4 s after HD-A's
+        rf = [json.loads(l) for l in open(mp)][-1]
+        assert "t_phc_ns" in m and m["t_phc_ns"] == rf["mark_gps_ns"] and rf["sigclock"] == "RF12" and m["t_phc_first_ns"] < m["t_phc_ns"], m
+        assert m["phc_rate_ppb"] == 0.0 and 0 < m["phc_rate_sd_ppb"] < 25, m
         # 2. a label and a checking mark from ONE owner: refused on owners, with the reason (the same two stations pass under
         #    the real owners, so the refusal is the owners rule and nothing else)
         with open(mp, "a") as f: f.write(mark("HD-A", TF, 0, 200.0, True, 600 * 10 ** 9) + mark("RF12", P12, G12, 10.0, False, 602 * 10 ** 9))
