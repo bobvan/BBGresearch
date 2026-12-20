@@ -46,14 +46,30 @@ SDP0 feeds the L leg's combiner and the F9T's EXTINT, unpadded and DC-coupled.
 
 - **Comb input:** an SMA tee in SDP1's lead AHEAD of its splitter, the tee's branch to the board's comb input.
 - **PPS input:** a tee (or a parallel wire, as the lead allows) on SDP0's lead, to the board's PPS input.
-- **The line:** the board's SMA → the branch of an SMA tee in the dipole's coax, **at the receiver end**; the tee's
-  through path joins the dipole to the receiver.
+- **The line:** the board's SMA **mated straight onto the branch** of an SMA tee in the dipole's coax, at the receiver end;
+  the tee's through path joins the dipole to the receiver. **No jumper between the tee and the board.**
+- **⚠ Stubs** [D, Caleb, lossless line at velocity factor 0.695; the taps read as high impedance, so any cable from a tee
+  to the board is a nearly open stub that notches at its quarter wave]:
+  - *on the dipole's tee:* a 20 cm jumper to the board would cost RF12 6.2 dB at 207 MHz and 7.8 dB at 300 MHz (its
+    quarter wave is 261 MHz); 10 cm costs 1.3 and 2.4 dB; the board mated directly, about 0.6 dB to 600 MHz. So mate it
+    directly and put the strain relief on the through path;
+  - *on the SDP1 and SDP0 leads:* the cable from each tee to the board's comb or PPS input is a stub across the comb feed
+    of EVERY NewHat leg (50 cm: 14 dB notch at 100 MHz, 6.7 dB at 300 MHz, NESDR1's watermark tune; 30 cm: 11 dB at
+    163 MHz, its other tune), and SDP0's also carries the F9T's EXTINT, where a reflection could move GNSS timing by ns.
+    **Fit a 51 Ω resistor in series at the TEE end of each branch cable** (source termination): the board's input still
+    sees the full swing after one transit, the reflection returns into 51 Ω instead of the shared node, and there is no DC
+    load added to SDP0 (build rule 9: never a 50 Ω load to ground on a pin). Keep the branch cables as short as the layout
+    allows. A 50 Ω termination at the board's input would match the cable too but would double the pins' load current
+    (SDP1 already drives about 50 Ω through its splitter): do not.
+  - **Check at home in minutes:** the tinySA swept through the dipole tee with the board on, and through a stand-in for
+    the SDP1 tee with the branch cable and its 51 Ω fitted, looking for a notch below 600 MHz.
 - **⚠ The tap's PPS will have two EQUAL edges, and today's wms refuses that** (Caleb, 2026-12-20, MEASURED on NewHat's L
   leg). The PPS tap is a series RC, a high-pass, so it passes the rising and the falling edge as equal spikes of opposite
   sign. wms currently treats the PPS's own other edge as the rival, so a symmetric PPS reads a margin of 0 and the capture
   is refused; MadHat passes only because its falling edge is 6.3 dB down. NewHat's L leg is the control: its unpadded
-  PPS stands 15 dB over a comb edge on BBG0 and its two edges are equal. **So the board needs Caleb's wms fix (pick the
-  on-time edge from the PHC reads that bracket every capture, not from the edges' sizes) before step 3 below can pass.**
+  PPS stands 15 dB over a comb edge on BBG0 and its two edges are equal. **So the board needs Caleb's wms fix before step 3 below can pass: keep picking the on-time edge from the PHC reads
+  that bracket the capture (wms already does), and stop counting the PPS's own other edge as a rival** (excused only when
+  it sits exactly 0.5 s away, a per-host constant; the chosen edge must sit within a few ms of 0 or 0.5 s by the PHC reads).
   A hardware workaround (a diode in the PPS tap to pass one polarity) is NOT recommended: the spike at the tap is a few
   hundred mV, near a Schottky's knee, so it would distort and attenuate the very edge being timed.
 - **Expect lower levels than at FoB0** [D]: there the pins drove only the taps; here SDP1 and SDP0 already drive about
@@ -63,7 +79,9 @@ SDP0 feeds the L leg's combiner and the F9T's EXTINT, unpadded and DC-coupled.
 ## What to bring
 
 - The built board, checked; **two SMA tees** (one for SDP1's lead, one for the dipole line) and a spare.
-- SMA male–male barrels and two short (≤ 20 cm) flexible SMA jumpers, so no tee hangs its weight on a connector.
+- SMA male–male barrels and short flexible jumpers for the THROUGH paths only (strain relief), never between a tee's
+  branch and the board; two 51 Ω resistors (1 %) for the branch cables' tee ends, and a way to fit them in-line (a small
+  SMA-to-SMA in-line holder, or soldered at the board's end of a pigtail mated to the tee).
 - Whatever adapts SDP0's lead to the board's PPS input (its present connector is not recorded).
 - **A 6 dB SMA pad** to try on the ANTENNA side of the dipole's tee: it makes the comb's level and delay depend less on
   the antenna (injector requirement I-ISO-6) at a cost of 6 dB of signal; RF12 has 30 dB to spare. Fit it or not on the
@@ -87,8 +105,11 @@ finding). So in this order, by the lead and Caleb under the locks:
    no re-arm and no new comb epoch); bbgld back to LOCKED; TIM-TM2 one mark per second.
 2. **The existing legs, as a NEW baseline:** NESDR1 (U) and BBG0 (L): watermark proof at their usual tunes and the PPS
    parity. A change against the pre-visit numbers is expected; record it as the new baseline in the change notice.
+   **But compare at each leg's OWN tunes first** (162.55 and 300 MHz for NESDR1): a loss confined to one tune while the
+   others hold is a stub notch, to fix, not a baseline to adopt.
 3. **The new line:** the comb proved at 30.048 MHz and at the station tunes (FM, 207 MHz); **the PPS slot test at
-   30.048 MHz: expect +5 to +7 dB less the ~4 dB above [D]**; the receiver's peak under its limit (0.4 for an RTL; the
+   30.048 MHz: expect about +5 to +7 dB** (a ratio of PPS to comb edge, so the ~4 dB both lose cancels; it falls only where
+   the comb edges sit under the noise in the slot bins); the receiver's peak under its limit (0.4 for an RTL; the
    Airspy's own clip check). A wms PASS on one full capture is the acceptance, **once the symmetric-edge fix is in wms** (see above); before that, the slot test alone shows the PPS is present.
 4. **With and without the 6 dB pad** on the antenna side (if Bob fits it): keep whichever gives the PPS slot margin at
    30 MHz with RF12 still decoding; record the choice.
