@@ -1,0 +1,90 @@
+# A one-line watermark tap for NewHat's attic dipole (FoB1): build and install note
+
+*Hardy, 2026-12-20, for Bob to build at home and fit on the next FoB1 visit. Marks: [M] measured, [D] derived, [A]
+assumed. Background: why a tap board and not a split, in the lead's metro-network plan
+(`docs/design/chicago-metro-network.md`) and the 12-20 messages summarised here.*
+
+## Why
+
+- **The attic vertical 1.14 m dipole hears ATSC 3.0 RF12 well** [M, Caleb, 2026-12-20 03:47Z, NESDR2 at 2.048 MS/s]:
+  30.4 dB over the floor in a 1.8 MHz slice at 207 MHz, no clipping. It is the antenna for RF12 marks at FoB1.
+- **It carries no watermark** [M, same capture]: the comb is not proved at 30.048, 103.5 or 207 MHz and no PPS shows at
+  30.048 MHz.
+- **A split off an existing watermarked leg would not fix it** [M, Caleb]: the U leg (NESDR1, 14.4 cm whip) has no PPS
+  cable at all (SDP0 goes only to the L leg's combiner and the F9T's EXTINT), so its PPS slot margin at 30.048 MHz is
+  0.00 dB; anything split from it inherits no PPS.
+- **A tap board fixes both:** it gives the dipole a watermark, and its tap values set the PPS-to-comb ratio we have
+  measured to work: **J2's values gave a PPS +5 to +7 dB over a comb edge from 30 to 75 MHz** [M, FoB0, 2026-12-05].
+
+## The board: one line, J2's values
+
+This is the one-line V1 board already built twice (the FoB0 test board, and the one at FiL1 with TimeHat). Build it from
+`docs/design/watermark-v1-build-sheet.md`: **Values** (the VHF row), **Parts**, **Build rules**, **Checks before it goes
+in the box**. In short:
+
+| part | value | note |
+|---|---|---|
+| comb tap | **1 kΩ + 15 pF** in series | 15 pF: 12–18 pF acceptable; write the fitted value on the board |
+| PPS tap | **560 Ω + 33 pF** in series | 33 pF: 22–33 pF acceptable |
+| connectors | one board-edge SMA (the line), two inputs (comb bus, PPS bus) | SMA, or a 3-way terminal as on V1 |
+| tee | **one SMA tee** on the dipole's line, plus a spare | the board's line goes to the tee's branch |
+
+Build rules that matter most here: parts off the connector (a 5–10 mm lead from the SMA pin), the SMA's ground legs
+soldered on both faces, one ground, and **show the comb through each small capacitor after soldering it** (a meter reads
+a 15 pF part as open whether it is good or not; the first one-line board's first 15 pF passed nothing).
+
+**Check at home before packing it** (build sheet, *Checks*): the meter table, then, if a comb and PPS source is to hand
+(TimeHat's or MadHat's pins, with the lead's go), the comb near 100 MHz and the PPS slot test at 30 MHz through a tee
+with a 50 Ω load on the antenna side.
+
+## How it connects at NewHat [A on the cabling: ask Bob what the existing leads end in]
+
+NewHat's watermark today [M as recorded, `docs/design/fob1-rf-chain-configuration.md`, Bob-confirmed from photos]: the
+I210-T1 header gives **SDP0 = 1 Hz PPS (pin 2)** and **SDP1 = 32 kHz comb (pin 4)**, grounds on pins 1 and 3 (**never
+touch pins 5 and 6**: they are the card's NVM security strap). SDP1 feeds a resistive splitter to the U and L legs;
+SDP0 feeds the L leg's combiner and the F9T's EXTINT, unpadded and DC-coupled.
+
+- **Comb input:** an SMA tee in SDP1's lead AHEAD of its splitter, the tee's branch to the board's comb input.
+- **PPS input:** a tee (or a parallel wire, as the lead allows) on SDP0's lead, to the board's PPS input.
+- **The line:** the board's SMA → the branch of an SMA tee in the dipole's coax, **at the receiver end**; the tee's
+  through path joins the dipole to the receiver.
+- **Expect lower levels than at FoB0** [D]: there the pins drove only the taps; here SDP1 and SDP0 already drive about
+  50 Ω networks, so the pin voltage, and both the comb and the PPS at the tap, sit roughly 4 dB lower. The ratio, which
+  is what the slot test needs, should survive.
+
+## What to bring
+
+- The built board, checked; **two SMA tees** (one for SDP1's lead, one for the dipole line) and a spare.
+- SMA male–male barrels and two short (≤ 20 cm) flexible SMA jumpers, so no tee hangs its weight on a connector.
+- Whatever adapts SDP0's lead to the board's PPS input (its present connector is not recorded).
+- **A 6 dB SMA pad** to try on the ANTENNA side of the dipole's tee: it makes the comb's level and delay depend less on
+  the antenna (injector requirement I-ISO-6) at a cost of 6 dB of signal; RF12 has 30 dB to spare. Fit it or not on the
+  RF read (below).
+- The Airspy Mini, if bought, to replace NESDR2 on the dipole (it keeps NewHat's USB count and current where they are).
+- Bob's USB current meter, for one reading with the Mini on.
+
+## On site (hands)
+
+1. Tell the lead before starting: unplugging SDP0's or SDP1's lead drops bbgld to HOLDOVER for the minutes it is off (it
+   steers from EXTINT); it re-locks by itself. **Do not touch the card's header pins themselves**, only the leads.
+2. Fit the SDP1 tee, then the SDP0 connection, then the dipole's tee and the board. Leads short and tied down.
+3. Swap NESDR2 for the Mini, if that is the plan.
+
+## After the install: the RULE 1 re-proof (remote)
+
+Every NewHat leg's comb and PPS level changes, because the pins' loads change (CLAUDE.md RULE 2; the two-driven-states
+finding). So in this order, by the lead and Caleb under the locks:
+
+1. **Card and pins:** 0 `link lost` in dmesg; pins still `2 0 / 2 1` (an unplugged lead does not change the pin state, so
+   no re-arm and no new comb epoch); bbgld back to LOCKED; TIM-TM2 one mark per second.
+2. **The existing legs, as a NEW baseline:** NESDR1 (U) and BBG0 (L): watermark proof at their usual tunes and the PPS
+   parity. A change against the pre-visit numbers is expected; record it as the new baseline in the change notice.
+3. **The new line:** the comb proved at 30.048 MHz and at the station tunes (FM, 207 MHz); **the PPS slot test at
+   30.048 MHz: expect +5 to +7 dB less the ~4 dB above [D]**; the receiver's peak under its limit (0.4 for an RTL; the
+   Airspy's own clip check). A wms PASS on one full capture is the acceptance.
+4. **With and without the 6 dB pad** on the antenna side (if Bob fits it): keep whichever gives the PPS slot margin at
+   30 MHz with RF12 still decoding; record the choice.
+5. A change notice with the new baselines, and the state doc (`newhat-measurement-host`, `injector-rf-topology`).
+
+Before the visit, take the reference numbers for step 2 (the current NESDR1 and BBG0 proofs and PPS parity), so the
+change can be measured rather than remembered.
