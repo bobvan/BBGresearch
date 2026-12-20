@@ -480,11 +480,14 @@ class RemoteClock:
             ev.update(event="ignored", why=f"step blocked: {self.step_blocked}"); self.events(ev); return ev
         ph = float(d["phase_ns"]); sd = max(float(d.get("sd_ns") or 0.0), self._p("remote_sd_floor_ns"))
         age = 0.0; t_phc = d.get("t_phc_ns")
+        # the set's EARLIEST mark is the one that can straddle a step (Survey's t_phc_first_ns, 2026-12-20; t_phc_ns is now decide()'s
+        # epoch, the most precise mark, which need not be the latest or the earliest).  An older arm sends only t_phc_ns
+        t_first = d.get("t_phc_first_ns", t_phc)
         if t_phc is not None and self.phc_now_ns is not None:
             phc_now = int(self.phc_now_ns())
-            if self.phc_after_step_ns is not None and int(t_phc) < self.phc_after_step_ns + self.step_quiet_ns:
+            if self.phc_after_step_ns is not None and int(t_first) < self.phc_after_step_ns + self.step_quiet_ns:
                 # its capture straddled the step (either timescale): the mark is in the pre-step scale or too close to tell
-                ev.update(event="ignored", why=f"mark {(self.phc_after_step_ns - int(t_phc)) / 1e9:+.1f} s before the post-step quiet window ends: capture spanned the step")
+                ev.update(event="ignored", why=f"mark {(self.phc_after_step_ns - int(t_first)) / 1e9:+.1f} s before the post-step quiet window ends: capture spanned the step")
                 self.events(ev); return ev
             age = (phc_now - int(t_phc)) / 1e9
             if age < -1.0 or age > 3600.0:
@@ -499,9 +502,23 @@ class RemoteClock:
         self.last_corr_sd = d.get("corr_sd_ns_max")          # the corrections' own published sd: a BIAS, it does not average down
         ev.update(phase_ns=ph, sd_ns=sd, owners=d.get("n_owners"), label=d.get("label"), corr_sd_ns=self.last_corr_sd, age_s=age)
         pol_step = self.policy.get("step_allowed", True)
+        # the decision's own PHC rate (dE/dt from the marks' watermark frame rates, Survey 2026-12-20): it exists at the FIRST
+        # decision, when the KF has no rate.  TimeHat's step (12-20) removed the phase at a capture 254 s old and left -35.1 us of
+        # natural drift behind it; carried by this rate the step removes the phase NOW.  An older arm sends no rate: uncarried
+        rate, rate_sd = d.get("phc_rate_ppb"), d.get("phc_rate_sd_ppb")
+        has_rate = rate is not None and rate_sd is not None and math.isfinite(float(rate)) and math.isfinite(float(rate_sd))
+        if has_rate: ev.update(phc_rate_ppb=float(rate), phc_rate_sd_ppb=float(rate_sd))
         if self.steps == 0 and pol_step and abs(ph) > float(self.policy.get("step_above_ns", 50e6)):
+            if has_rate:
+                carry = float(rate) * age; ph_step = ph + carry; sd_step = math.hypot(sd, float(rate_sd) * abs(age))
+                ev.update(step_carry_ns=carry, step_carry_age_s=age)
+                self.log(f"remote: the step's phase CARRIED {carry / 1e3:+.2f} us over {age:.1f} s of PHC time at the decision's "
+                         f"{float(rate):+.1f} +- {float(rate_sd):.1f} ppb")
+            else:
+                ph_step, sd_step = ph, sd
+                self.log(f"remote: the step's phase NOT carried ({age:.1f} s old): the decision carries no PHC rate (an older arm)")
             try:
-                ev["step"] = self.one_step(ph, sd, now)
+                ev["step"] = self.one_step(ph_step, sd_step, now, rate=(float(rate), float(rate_sd)) if has_rate else None)
             except StepRefused as e:                       # before anything moved: nothing changed, wait for a human
                 ev.update(event="step_failed", error=str(e)); self.step_blocked = str(e)
                 self.log(f"REMOTE STEP REFUSED: {e} -- nothing changed; frequency held, further decisions ignored until restart")
@@ -536,7 +553,7 @@ class RemoteClock:
         ev["qual"] = self.qual
         self.events(ev); return ev
 
-    def one_step(self, ph, sd, now):
+    def one_step(self, ph, sd, now, rate=None):
         """Preflight (refuses before anything moves) -> release both PEROUTs -> step -> establish.  From the first release on,
         ANY failure runs establish() once (RULE 2 item 3: never leave the bench in NONE); if that fails too the pins are
         UNDEFINED and the caller ENDs the run.  An establish failure after a good step is the same: ENDED, never REMOTE on a
@@ -576,10 +593,15 @@ class RemoteClock:
         if self.phc_now_ns is not None:
             self.phc_after_step_ns = int(self.phc_now_ns())
             self.step_quiet_ns = int(self._p("remote_step_quiet_s") * 1e9) + abs(int(round(ph)))
-        self.kf.reanchor(0.0, self.kf.x[1], max(sd, 50.0), math.sqrt(max(self.kf.P[1][1], 100.0)))   # 6. pre-step discarded
+        if rate is not None:                                                                  # 6. pre-step discarded; the decision's
+            self.kf.reanchor(0.0, rate[0], max(sd, 50.0), max(rate[1], 1.0))                   #    rate SEEDS the KF (the step leaves it)
+            self.log(f"remote: KF rate seeded at {rate[0]:+.1f} +- {rate[1]:.1f} ppb from the decision (the step does not change it)")
+        else:
+            self.kf.reanchor(0.0, self.kf.x[1], max(sd, 50.0), math.sqrt(max(self.kf.P[1][1], 100.0)))
         self.step_rec = {"t": now, "asked_ns": st["asked_ns"], "realised_ns": st["realised_ns"], "sign": st["sign"],
                          "released": rel, "established": True, "establish_error": None, "watermark_reprove": True,
                          "pre_step_phase_ns": ph, "pre_step_sd_ns": sd, "phc_after_step_ns": self.phc_after_step_ns,
+                         "kf_rate_seed": (None if rate is None else {"ppb": rate[0], "sd_ppb": rate[1]}),
                          "quiet_s": self.step_quiet_ns / 1e9}
         self.log(f"pins RE-ESTABLISHED {est.get('pins_readback') if isinstance(est, dict) else ''} -- the watermark must be RE-PROVED FROM "
                  f"THE RF (RULE 1); every pre-step observation is discarded; marks from captures inside the next {self.step_quiet_ns / 1e9:.0f} s "
@@ -709,6 +731,7 @@ def _selftest():
         def set_freq_ppb(self, v): self.f = v; self.writes.append(v)
         def advance(self, dt): self.phase += self.ps * (self.gain * self.f - self.drift) * dt; self.t += dt; self.hist.append((self.t, self.phase))
         def phc_now_ns(self): return int(self.t * 1e9 + self.phase)
+        def rate(self): return self.ps * (self.gain * self.f - self.drift)          # d(phase)/dt now, ns/s
         def phase_at(self, t):
             for tt, ph in reversed(self.hist):
                 if tt <= t: return ph
@@ -761,6 +784,10 @@ def _selftest():
     e = rc.on_decision(decision(sim, 15.0, t_phc_ns=sim.phc_now_ns() + int(60e9)), sim.t)
     assert e["event"] == "ignored" and "spanned the step" in e["why"], e
     for s in range(int(rc.step_quiet_ns / 1e9) + 1): sim.advance(1.0); rc.tick(sim.t, dt=1.0)
+    # the set's EARLIEST mark decides the straddle (t_phc_first_ns): the epoch after the quiet window, the first mark before it
+    e = rc.on_decision(decision(sim, 15.0, t_phc_ns=sim.phc_now_ns() + int(rc.step_quiet_ns) + int(10e9),
+                                t_phc_first_ns=int(sim.t * 1e9 - 7_312_456_789 - 5e9)), sim.t)
+    assert e["event"] == "ignored" and "spanned the step" in e["why"], e
     # run on: 90 decisions at 30 s; the phase must come inside 100 ns and stay, the gate must open after qual_n
     rows, true_tail = [], []
     run(sim, rc, 90, 30, rows=rows, true_tail=true_tail, tail_from=70)
@@ -871,6 +898,24 @@ def _selftest():
     print(f"  3c. plant sign MEASURED: +1 on the physical plant (final {res['physical'][2]:+.0f} ns), -1 on an inverted one (final "
           f"{res['inverted'][2]:+.0f} ns); the OLD law on the physical plant ran away to {res['old law'][3]/1e6:,.1f} ms in 40 min (the mutant "
           "fires); a PHC that ignores adjfine fails the probe, so every decision is ignored and nothing is written")
+    # --- 1b. THE STEP CARRY (TimeHat 12-20: a 254 s old capture, -35.1 us left behind).  The decision carries the PHC's rate
+    #         (Survey's phc_rate_ppb, measured from the marks' watermark frame rates); the step removes the phase NOW, and the
+    #         rate seeds the KF.  MUTANT: the same decision without the rate leaves rate x age behind, as on TimeHat
+    def carried(with_rate):
+        sb = Sim(-8.45e9, 0.0, 139.0); rb = make(sb); lat = 254.0
+        for _ in range(int(lat)): sb.advance(1.0)
+        kw = {"phc_rate_ppb": sb.rate() + rng.gauss(0, 2.0), "phc_rate_sd_ppb": 20.0} if with_rate else {}
+        eb = rb.on_decision(decision(sb, 15.0, t_cap=sb.t - lat, t_phc_ns=int((sb.t - lat) * 1e9 + sb.phase_at(sb.t - lat)), **kw), sb.t)
+        assert "step" in eb and rb.steps == 1, eb
+        return sb, rb, eb
+    sb, rb, eb = carried(True)
+    assert abs(sb.phase) < 1_000 and abs(eb["step_carry_ns"] - sb.rate() * 254.0) < 1_000 and abs(rb.kf.x[1] - sb.rate()) < 10, \
+        (sb.phase, eb.get("step_carry_ns"), rb.kf.x[1])
+    assert eb["step"]["kf_rate_seed"]["sd_ppb"] == 20.0
+    s0, r0, e0 = carried(False)
+    assert abs(s0.phase - s0.rate() * 254.0) < 1_000 and abs(s0.phase) > 30_000 and e0["step"]["kf_rate_seed"] is None, s0.phase
+    print(f"  1b. the step CARRIED by the decision's own rate: {sb.phase / 1e3:+.2f} us left after a 254 s old capture at "
+          f"{sb.rate():+.0f} ns/s, the KF's rate seeded at {rb.kf.x[1]:+.1f}; without the rate (mutant) {s0.phase / 1e3:+.1f} us, TimeHat's case")
     # --- 3d. RULE 2 (Caleb): the start frequency is ESTABLISHED, not inherited.  The previous run left -55.7 ppm, outside wms's
     #         envelope; the default sets 0 BEFORE the probe, so the probe runs around 0 and the inherited value is logged.
     #         And a fatal run-ender at START means nothing is written at all.
