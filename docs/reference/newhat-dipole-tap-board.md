@@ -8,7 +8,7 @@ assumed. Background: why a tap board and not a split, in the lead's metro-networ
 
 - **The attic vertical 1.14 m dipole hears ATSC 3.0 RF12 well** [M, Caleb, 2026-12-20 03:47Z, NESDR2 at 2.048 MS/s]:
   30.4 dB over the floor in a 1.8 MHz slice at 207 MHz, no clipping. It is the antenna for RF12 marks at FoB1.
-- **It carries no watermark** [M, same capture]: the comb is not proved at 30.048, 103.5 or 207 MHz and no PPS shows at
+- **It carries no watermark** [M, same capture]: the comb is not proved at 30.048 MHz, at an FM tune, or at 207 MHz and no PPS shows at
   30.048 MHz.
 - **A split off an existing watermarked leg would not fix it** [M, Caleb]: the U leg (NESDR1, 14.4 cm whip) has no PPS
   cable at all (SDP0 goes only to the L leg's combiner and the F9T's EXTINT), so its PPS slot margin at 30.048 MHz is

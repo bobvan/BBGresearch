@@ -161,7 +161,7 @@ take NewHat's own GNSS as truth. It is the most direct demonstration that distri
 
   ⚠ **MEASURED later on 2026-12-20 (Caleb, change-free; Hardy's reading):** no NewHat receiver can give a wms PASS today,
   for two different reasons.
-  - **NESDR2 on the attic dipole:** no usable watermark. The comb is not proved at 30.048, 103.5 or 207 MHz, and the PPS
+  - **NESDR2 on the attic dipole:** no usable watermark. The comb is not proved at 30.048 MHz, at an FM tune, or at 207 MHz, and the PPS
     slot margin is 0.45 dB. The dipole does hear RF12, 30.4 dB over the floor in a 1.8 MHz slice, unclipped.
   - **NESDR1 on the whip leg:** the comb is strong (43.1 dB at 30.048 MHz, anchor fit 1.45 ns rms), but the PPS slot
     margin is 0.00 dB, so a solve has no cell. A Wilkinson off that leg would inherit the same deficit.
