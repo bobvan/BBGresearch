@@ -111,6 +111,10 @@ def consensus(rows, t_ref_ns, policy=None, operators=None):
     -> {'ok', 'E_ns', 'h_ns', 'n_operators', 'n_heard', 'members', 'per_operator', 'why'}"""
     pol = dict(POLICY, **(policy or {}))
     best = {}
+    if any("adj_ppm" in r and r["adj_ppm"] is None for r in rows):
+        # the feed could not read the PHC's applied adj: the carry from an exchange to the mark has no bound, so NTS offers none
+        return {"ok": False, "why": "NTS: the PHC's applied rate could not be read, so no exchange can be carried to the mark",
+                "n_heard": 0, "per_operator": []}
     for r in rows:
         dt = abs(r["t_phc_ns"] - t_ref_ns) / 1e9
         if dt > pol["nts_max_dt_s"]: continue
@@ -167,7 +171,7 @@ class NtsFeed:
     def __init__(self, rawstats="/var/log/ntpsec/rawstats", dev="/dev/ptp0", tai_utc_s=TAI_UTC_S, keep_s=3600.0, period_s=5.0):
         self.path, self.dev, self.tai, self.keep, self.period = rawstats, dev, tai_utc_s, keep_s, period_s
         self.ring = DRing(keep_s); self.rows = []; self.hosts = {}; self.pending = []
-        self.lock = threading.Lock(); self.off = None; self.ino = None; self.last_hosts = 0.0; self.fault = None; self.adj = []
+        self.lock = threading.Lock(); self.off = None; self.ino = None; self.last_hosts = 0.0; self.fault = None; self.adj = []; self.adj_fault = None
 
     def _adj_ppm(self):
         """The PHC's APPLIED frequency adjustment, ppm: clock_adjtime with modes = 0 (read-only)."""
@@ -227,7 +231,15 @@ class NtsFeed:
 
     def step(self):
         rt, d = self._d_now(); self.ring.add(rt, d)
-        self.adj.append((rt, abs(self._adj_ppm()))); self.adj = [x for x in self.adj if x[0] >= rt - self.keep * 1e9]
+        try: a = abs(self._adj_ppm())
+        except OSError as e:                                    # never let a failed rate read stop the exchanges being read:
+            a = None                                            # it makes consensus refuse BY NAME instead
+            if self.adj_fault != str(e): print(f"nts feed: the PHC's applied adj could not be read ({e}): NTS will refuse", flush=True)
+            self.adj_fault = str(e)
+        else:
+            if self.adj_fault: print("nts feed: the PHC's applied adj is readable again", flush=True)
+            self.adj_fault = None
+        self.adj.append((rt, a)); self.adj = [x for x in self.adj if x[0] >= rt - self.keep * 1e9]
         if time.time() - self.last_hosts > 600: self._refresh_hosts()
         self.pending += self._read_new()
         keep = []
@@ -252,7 +264,7 @@ class NtsFeed:
 
     def snapshot(self):
         """The rows, each stamped with the LARGEST |applied adj| seen over the ring's window: the rate the carry must cover."""
-        a = max((x[1] for x in self.adj), default=0.0)
+        a = None if any(x[1] is None for x in self.adj) else max((x[1] for x in self.adj), default=0.0)
         with self.lock: return [dict(r, adj_ppm=a) for r in self.rows]
 
 
@@ -302,6 +314,8 @@ def _selftest():
     # ... and the carry covers the APPLIED adj too (Survey): 500 ppm applied over 60 s adds 30 ms
     c = consensus([dict(row("a.op1.net", 0, 5, dt_s=60), adj_ppm=-500.0), dict(row("a.op2.net", 0, 5, dt_s=60), adj_ppm=-500.0)], T)
     assert abs(c["per_operator"][0]["b"] - (5e6 + 60 * 600e3)) < 1, c
+    c = consensus([dict(row("a.op1.net", 0, 5), adj_ppm=None), dict(row("a.op2.net", 0, 5), adj_ppm=None)], T)
+    assert not c["ok"] and "applied rate could not be read" in c["why"], c          # an unreadable rate refuses by name
     # THE MARZULLO TIE (Survey, 2026-12-20): A honest and wide, B honest and tight at the truth, C a liar inside A.  Two disjoint regions of
     # depth 2; the sweep's order used to choose -- the truth one way round, the LIAR mirrored.  Both are now a split, refused
     for sgn in (+1, -1):
@@ -320,6 +334,18 @@ def _selftest():
         rows = [row(f"s.op{k}.net", rnd.uniform(-1, 1) * b, b) for k, b in enumerate(rnd.uniform(3, 40) for _ in range(rnd.randint(2, 7)))]
         c = consensus(rows, T)
         assert c["ok"] and abs(c["E_ns"] - E_true) <= c["h_ns"] + 1, c
+    # THE FEED with an unreadable adj (no hardware): step() keeps reading exchanges, consensus refuses BY NAME, and it recovers
+    import tempfile
+    fd_ = NtsFeed(os.path.join(tempfile.mkdtemp(), "rawstats"), "/dev/null")
+    fd_._d_now = lambda: (10 ** 18, 37 * 10 ** 9); fd_._refresh_hosts = lambda: None; fd_._read_new = lambda: []
+    def _deny(): raise OSError(13, "Permission denied")
+    fd_._adj_ppm = _deny
+    for _ in range(3): fd_.step()
+    fd_.rows = [{"server": "a.op1.net", "t_phc_ns": 10 ** 18, "E_ns": 0.0, "bound_ns": 5e6},
+                {"server": "a.op2.net", "t_phc_ns": 10 ** 18, "E_ns": 0.0, "bound_ns": 5e6}]
+    c = consensus(fd_.snapshot(), 10 ** 18); assert not c["ok"] and "could not be read" in c["why"], c
+    fd_._adj_ppm = lambda: -3.0; fd_.adj = []; fd_.step()
+    c = consensus(fd_.snapshot(), 10 ** 18); assert c["ok"] and abs(c["per_operator"][0]["b"] - 5e6) < 1, c
     print("consensus OK: operators not servers; liars outvoted; no majority refused; rate carry incl. applied adj; floor; truth always "
           "inside; a Marzullo tie between disjoint regions is a split either way round; one upstream is one witness; a REALTIME jump refuses", flush=True)
     print("bbgld_nts selftest OK", flush=True)
