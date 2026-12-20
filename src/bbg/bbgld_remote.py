@@ -90,6 +90,8 @@ POLICY = {
                                         # half the phase (Caleb: tau 60 s held for 300 s is x5 per interval -> unstable)
     "remote_plant_gain": 0.9945,        # ns/s of phase per ppb of adjfine: MadHat's i210 value; PER CARD, unmeasured on the i226
     "remote_plant_gain_sd": 0.01,       # its fractional uncertainty: the KF's rate variance grows by (sd * G * df)^2 per write
+    "remote_start_ppb": 0.0,            # adjfine ESTABLISHED at start, before the probe (RULE 2, Caleb): the previous run may have
+                                        # left the PHC anywhere (12-20: -55.7 ppm, outside wms's envelope).  None = INHERIT (tests only)
     "remote_plant_sign": None,          # +1: a positive adjfine speeds the PHC.  None = MEASURE it at start (the stepper's probe);
                                         # a policy value overrides the probe, and is for tests only
     "remote_probe_ppb": 10000.0,        # the plant-sign probe: +this for dwell, -this for dwell, then the original back
@@ -183,10 +185,12 @@ class BlindStepper:
         from tm2servo import _libc, Timespec
         ts = Timespec(); _libc.clock_gettime(clkid, ctypes.byref(ts)); return ts.tv_sec * 10 ** 9 + ts.tv_nsec
 
+    MONO = 4                                    # CLOCK_MONOTONIC_RAW: immune to adjtimex frequency changes between reads (Caleb)
+
     def phc_minus_mono(self):
         # ⚠ The ABSOLUTE value must never be logged, returned or stored: REALTIME - MONOTONIC is a constant the host knows, so a
         # logged absolute plus that constant is PHC - REALTIME by the back door (Caleb).  Only DIFFERENCES leave this class.
-        a = self._gettime(1); p = self._gettime(self.phc.clkid); b = self._gettime(1)      # CLOCK_MONOTONIC = 1
+        a = self._gettime(self.MONO); p = self._gettime(self.phc.clkid); b = self._gettime(self.MONO)
         return p - (a + b) // 2
 
     def measure_sign(self, probe_ns=1_000_000):
@@ -396,7 +400,7 @@ class RemoteClock:
         self.last_decision = None
         self.enders = enders
         self.gate = {"open": False, "pending_since": None, "closures": 0, "late_closures": 0, "last_row_t": None, "closed_at": None}
-        self._plant_sign()
+        self.f_inherited = None
         self.log(f"would-open gate model: {self._p('remote_gate_ns'):.0f} ns at k = {self._p('remote_gate_k'):.1f} (bias includes the "
                  f"corrections' sd), clocks at +{self._p('remote_gate_clk_phase_s'):.1f} s in the second, timeout {self._p('remote_gate_timeout_s'):.1f} s; "
                  f"plant gain {self.G} +- {self.G_sd * 100:.1f} % (per card; MadHat's i210 value unless policy says otherwise)")
@@ -405,8 +409,24 @@ class RemoteClock:
             if why:
                 self._go("ENDED", f"run-ender present at START: {why}", now)
                 self.events({"event": "run_ended", "t": now, "why": why, "states": states, "at_start": True})
+        if self.mode != "ENDED":                                                # never write to a host with a fatal ender (Caleb)
+            self._establish_freq()
+            self._plant_sign()
 
     def _p(self, k): return self.policy.get(k, POLICY[k])
+
+    def _establish_freq(self):
+        """RULE 2: SET the adjfine this run starts from (remote_start_ppb), and log what the previous user left.  None inherits
+        (tests only)."""
+        v = self.policy.get("remote_start_ppb", POLICY["remote_start_ppb"])
+        try: self.f_inherited = float(self.phc.get_freq_ppb())
+        except Exception as e: self.f_inherited = None; self.log(f"remote: adjfine NOT readable at start ({type(e).__name__}: {e})")
+        inh = "unreadable" if self.f_inherited is None else f"{self.f_inherited:+.1f} ppb"
+        if v is None:
+            self.f_applied = self.f_inherited; self.log(f"remote: adjfine INHERITED at {inh} (remote_start_ppb None: tests only)")
+        else:
+            self.phc.set_freq_ppb(float(v)); self.f_applied = float(v)
+            self.log(f"remote: adjfine ESTABLISHED at {float(v):+.1f} ppb (RULE 2); the previous user left {inh}")
 
     def _plant_sign(self):
         """S from policy (tests), else MEASURED by the stepper's probe, else (an observe-only stepper, which writes nothing)
@@ -426,8 +446,8 @@ class RemoteClock:
         else:
             self.S, self.plant = 1, {"source": "assumed (observe-only: nothing is written)", "sign": 1}
         self.log(f"remote plant: adjfine sign {self.S:+d} ({self.plant['source']}"
-                 + (f", gain {self.plant['gain']:.4f} ns/s per ppb at +-{self.plant['delta_ppb']:.0f} ppb, {self.plant['dwell_s']:.1f} s each way"
-                    if 'gain' in self.plant else "") + ")")
+                 + (f", gain {self.plant['gain']:.4f} ns/s per ppb measured against the policy's {self.G:.4f}, at +-{self.plant['delta_ppb']:.0f} ppb, "
+                    f"{self.plant['dwell_s']:.1f} s each way" if 'gain' in self.plant else "") + ")")
         if self.S != 1:
             self.log("⚠ remote plant: a NEGATIVE adjfine sign is not what any card here has shown; steering will follow the measurement")
 
@@ -710,8 +730,9 @@ def _selftest():
              "corr_sd_ns_max": 10.0, "t_phc_ns": int(t_cap * 1e9 + ph)}
         d.update(kw); return d
     def make(sim, pol=None, **kw):
+        # the control-law cases INHERIT their start frequency (the found-at-27,800 scenario); case 3d tests establishing it
         return RemoteClock(BBGKalman([Arm("remote", 15.0, bias=False)]), sim, Sim._St(sim), establish, release, lambda dev: pins_ok,
-                           dict(POLICY, step_above_ns=50e6, step_allowed=True, **(pol or {})), log, evs.append, now=sim.t,
+                           dict(POLICY, **dict({"step_above_ns": 50e6, "step_allowed": True, "remote_start_ppb": None}, **(pol or {}))), log, evs.append, now=sim.t,
                            phc_now_ns=sim.phc_now_ns, **kw)
     def run(sim, rc, n_dec, T, sd=15.0, latency=0.0, rows=None, true_tail=None, tail_from=None):
         """n_dec decisions T s apart; each describes a mark captured `latency` s before it is delivered."""
@@ -850,6 +871,18 @@ def _selftest():
     print(f"  3c. plant sign MEASURED: +1 on the physical plant (final {res['physical'][2]:+.0f} ns), -1 on an inverted one (final "
           f"{res['inverted'][2]:+.0f} ns); the OLD law on the physical plant ran away to {res['old law'][3]/1e6:,.1f} ms in 40 min (the mutant "
           "fires); a PHC that ignores adjfine fails the probe, so every decision is ignored and nothing is written")
+    # --- 3d. RULE 2 (Caleb): the start frequency is ESTABLISHED, not inherited.  The previous run left -55.7 ppm, outside wms's
+    #         envelope; the default sets 0 BEFORE the probe, so the probe runs around 0 and the inherited value is logged.
+    #         And a fatal run-ender at START means nothing is written at all.
+    s6 = Sim(-2e9, -55_700.0, 0.0); n0 = len(logs)
+    r6 = make(s6, pol={"remote_start_ppb": 0.0})
+    assert s6.writes == [0.0, 10_000.0, -10_000.0, 0.0] and r6.f_inherited == -55_700.0 and r6.S == 1 and s6.f == 0.0, (s6.writes, r6.f_inherited)
+    assert any("ESTABLISHED at +0.0 ppb" in l and "-55700.0" in l for l in logs[n0:]), logs[n0:]
+    s7 = Sim(-2e9, -55_700.0, 0.0)
+    r7 = make(s7, pol={"remote_start_ppb": 0.0}, enders=RunEnders({"dmesg": lambda: "igc eth1: PCIe link lost"}, {"dmesg": r"PCIe link lost"}, every_s=0.0))
+    assert r7.mode == "ENDED" and s7.writes == [] and r7.S is None, (r7.mode, s7.writes)
+    print("  3d. adjfine ESTABLISHED at 0 before the probe (the previous run's -55.7 ppm logged, not inherited); the probe runs "
+          "around 0; a fatal ender at START -> ENDED with NOTHING written")
     # --- 4. run-enders: ENDED, frequency held, later decisions ignored, the reason logged
     states = {"dmesg": "clean", "carrier_changes": "3"}
     warns = []
