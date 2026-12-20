@@ -3178,6 +3178,10 @@ def remote_setup(ex, steering, phc_dev, log_dir, fake=False, phc_now_ns=None):
         except Exception as e:
             log(f"remote logs NOT opened ({e})")
     pol2 = dict(pol); pol2["remote_pins"] = pins
+    if not steer_ok and "remote_start_ppb" not in pol2:
+        # OBSERVE-ONLY: nothing is written (the null PHC only logs), so the would-open model starts from the REAL servo's frequency,
+        # read through, not from a fictional established 0 (Caleb's review of 0f5dc38)
+        pol2["remote_start_ppb"] = None
     if fake and steer_ok and pol2.get("remote_plant_sign") is None:
         # a FAKE run has no plant to probe (its release, establish and pins are simulated too): the physical sign is supplied
         # through the test-only policy key and logged as policy.  A real run always MEASURES it (bbgld_remote._plant_sign)

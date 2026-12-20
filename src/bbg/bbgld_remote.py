@@ -92,6 +92,8 @@ POLICY = {
     "remote_plant_gain_sd": 0.01,       # its fractional uncertainty: the KF's rate variance grows by (sd * G * df)^2 per write
     "remote_start_ppb": 0.0,            # adjfine ESTABLISHED at start, before the probe (RULE 2, Caleb): the previous run may have
                                         # left the PHC anywhere (12-20: -55.7 ppm, outside wms's envelope).  None = INHERIT (tests only)
+    "remote_step_rate_sd_max_ppb": 1000.0,  # a decision's phc_rate_ppb carries the step only if its sd is under this: decide()'s
+                                        # 5 ppm PRIOR (no mark carried a rate) is an allowance, not a measurement (Caleb)
     "remote_plant_sign": None,          # +1: a positive adjfine speeds the PHC.  None = MEASURE it at start (the stepper's probe);
                                         # a policy value overrides the probe, and is for tests only
     "remote_probe_ppb": 10000.0,        # the plant-sign probe: +this for dwell, -this for dwell, then the original back
@@ -508,6 +510,8 @@ class RemoteClock:
         rate, rate_sd = d.get("phc_rate_ppb"), d.get("phc_rate_sd_ppb")
         has_rate = rate is not None and rate_sd is not None and math.isfinite(float(rate)) and math.isfinite(float(rate_sd))
         if has_rate: ev.update(phc_rate_ppb=float(rate), phc_rate_sd_ppb=float(rate_sd))
+        if has_rate and float(rate_sd) > self._p("remote_step_rate_sd_max_ppb"):
+            has_rate = False; ev["phc_rate_unmeasured"] = True
         if self.steps == 0 and pol_step and abs(ph) > float(self.policy.get("step_above_ns", 50e6)):
             if has_rate:
                 carry = float(rate) * age; ph_step = ph + carry; sd_step = math.hypot(sd, float(rate_sd) * abs(age))
@@ -516,7 +520,8 @@ class RemoteClock:
                          f"{float(rate):+.1f} +- {float(rate_sd):.1f} ppb")
             else:
                 ph_step, sd_step = ph, sd
-                self.log(f"remote: the step's phase NOT carried ({age:.1f} s old): the decision carries no PHC rate (an older arm)")
+                self.log(f"remote: the step's phase NOT carried ({age:.1f} s old): the decision carries no MEASURED PHC rate "
+                         + ("(its sd is a prior's allowance)" if ev.get("phc_rate_unmeasured") else "(an older arm)"))
             try:
                 ev["step"] = self.one_step(ph_step, sd_step, now, rate=(float(rate), float(rate_sd)) if has_rate else None)
             except StepRefused as e:                       # before anything moved: nothing changed, wait for a human
@@ -904,7 +909,8 @@ def _selftest():
     def carried(with_rate):
         sb = Sim(-8.45e9, 0.0, 139.0); rb = make(sb); lat = 254.0
         for _ in range(int(lat)): sb.advance(1.0)
-        kw = {"phc_rate_ppb": sb.rate() + rng.gauss(0, 2.0), "phc_rate_sd_ppb": 20.0} if with_rate else {}
+        kw = ({"phc_rate_ppb": 0.0, "phc_rate_sd_ppb": 5000.0} if with_rate == "prior" else
+              {"phc_rate_ppb": sb.rate() + rng.gauss(0, 2.0), "phc_rate_sd_ppb": 20.0} if with_rate else {})
         eb = rb.on_decision(decision(sb, 15.0, t_cap=sb.t - lat, t_phc_ns=int((sb.t - lat) * 1e9 + sb.phase_at(sb.t - lat)), **kw), sb.t)
         assert "step" in eb and rb.steps == 1, eb
         return sb, rb, eb
@@ -913,7 +919,10 @@ def _selftest():
         (sb.phase, eb.get("step_carry_ns"), rb.kf.x[1])
     assert eb["step"]["kf_rate_seed"]["sd_ppb"] == 20.0
     s0, r0, e0 = carried(False)
+    sp, rp, ep_ = carried("prior")
     assert abs(s0.phase - s0.rate() * 254.0) < 1_000 and abs(s0.phase) > 30_000 and e0["step"]["kf_rate_seed"] is None, s0.phase
+    # decide()'s 5 ppm PRIOR (0 +- 5000 ppb: no mark carried a rate) is not a measurement: treated as no rate, not carried, no seed
+    assert ep_.get("phc_rate_unmeasured") and "step_carry_ns" not in ep_ and ep_["step"]["kf_rate_seed"] is None, ep_
     print(f"  1b. the step CARRIED by the decision's own rate: {sb.phase / 1e3:+.2f} us left after a 254 s old capture at "
           f"{sb.rate():+.0f} ns/s, the KF's rate seeded at {rb.kf.x[1]:+.1f}; without the rate (mutant) {s0.phase / 1e3:+.1f} us, TimeHat's case")
     # --- 3d. RULE 2 (Caleb): the start frequency is ESTABLISHED, not inherited.  The previous run left -55.7 ppm, outside wms's
