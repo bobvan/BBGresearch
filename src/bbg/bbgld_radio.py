@@ -512,7 +512,10 @@ def stream_segment_records(rec, tunes, cid, device, serial, xtal_hz, c, sess, ad
                     "gain_db_is": "NOMINAL step label (librtlsdr cached echo), not a measured gain", "xtal_hz": xtal_hz,
                     "session_id": sess["session_id"], "sample_index_since_session": g["start"], "nsamp": g["end"] - g["start"],
                     "retune_call_index": g["call_count"], "retunes_before": g["i"], "settle_n": g["settle_n"], "gain_written": g.get("gain_written"),
-                    "retune_shift_note": "MEASURED 2026-10-05 (BBG3): ~1.0 us per set_center_freq, deterministic; RTL retune LOSS unmeasured",
+                    "retune_shift_note": ("MEASURED: 2 samples lost per tuner-mode set_center_freq, a call to the same frequency included, "
+                                         "a gain write adding none: BBG1 and NANO1 at 2.048 MS/s (2026-10-06, "
+                                         "docs/measurements/2026-10-06-tuner-vs-direct-epoch-closure-bbg1.md), BBG0 at 2.4 MS/s "
+                                         "(2026-12-20, captures A, B, C); direct-sampling retunes about 0 (BBG1, 2026-10-06)"),
                     "adc_peak": l.get("peak"), "adc_rms": l.get("rms"), "clip_frac": l.get("clip_frac"),
                     "adj_ppb": adj_before, "pins": pins_before, "iq": rec.get("iq"), "iq_shared": True, "format": rec["iq_format"],
                     "meta": rec.get("meta"), "capture_id": rec["capture_id"], "spool": rec.get("spool"), "transport": rec["transport"]["verdict"],
