@@ -34,7 +34,9 @@ soldered on both faces, one ground, and **show the comb through each small capac
 a 15 pF part as open whether it is good or not; the first one-line board's first 15 pF passed nothing).
 
 **Check at home before packing it** (build sheet, *Checks*): the meter table, then, if a comb and PPS source is to hand
-(TimeHat's or MadHat's pins, with the lead's go), the comb near 100 MHz and the PPS slot test at 30 MHz through a tee
+(TimeHat's pins only after its blind run ends, about 2026-12-21 02:25Z, and with the lead's go; **never MadHat's**: a tee on
+its SDP leads changes the production chain for every MadHat receiver, a change notice and a re-proof, not a quick check;
+otherwise the tinySA's sweep alone), the comb near 100 MHz and the PPS slot test at 30 MHz through a tee
 with a 50 Ω load on the antenna side.
 
 ## How it connects at NewHat [A on the cabling: ask Bob what the existing leads end in]
@@ -114,8 +116,9 @@ finding). So in this order, by the lead and Caleb under the locks:
    others hold is a stub notch, to fix, not a baseline to adopt.
 3. **The new line:** the comb proved at 30.048 MHz and at the station tunes (FM, 207 MHz); **the PPS slot test at
    30.048 MHz: expect about +5 to +7 dB** (a ratio of PPS to comb edge, so the ~4 dB both lose cancels; it falls only where
-   the comb edges sit under the noise in the slot bins); the receiver's peak under its limit (0.4 for an RTL; the
-   Airspy's own clip check). A wms PASS on one full capture is the acceptance, **once the symmetric-edge fix is in wms** (see above); before that, the slot test alone shows the PPS is present.
+   the comb edges sit under the noise in the slot bins); no clipping by the gate the watermark arm applies
+   (`bbgad_watermark.clip_gate`: clip_frac at most 1e-4, deliberately not a peak figure; it counts rail codes after the
+   DDC, so it is blind to an overload ahead of it, and the DC-tune clip check of CLAUDE.md still applies). A wms PASS on one full capture is the acceptance, **once the symmetric-edge fix is in wms** (see above); before that, the slot test alone shows the PPS is present.
 4. **With and without the 6 dB pad** on the antenna side (if Bob fits it): keep whichever gives the PPS slot margin at
    30 MHz with RF12 still decoding; record the choice.
 5. A change notice with the new baselines, and the state doc (`newhat-measurement-host`, `injector-rf-topology`).
