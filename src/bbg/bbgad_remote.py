@@ -323,7 +323,7 @@ def _selftest():
     for sc, P, g, sd in (("HD-A", TF, 0, 50.0), ("HD-B", TF, 0, 50.0), ("RF12", P12, G12, 10.0)):
         pub.sendall(corr_frame(sc, P, g, sd))
     latest = {}; stop = threading.Event()
-    threading.Thread(target=signet_reader, args=(f"127.0.0.1:{port}", "SIGNET", stop, latest), daemon=True).start()
+    rd = threading.Thread(target=signet_reader, args=(f"127.0.0.1:{port}", "SIGNET", stop, latest), daemon=True); rd.start()
     for _ in range(100):
         with LOCK: n = len(latest)
         if n == 3: break
@@ -413,7 +413,9 @@ def _selftest():
         assert len(recs) == 10 and recs[-3]["nts"]["ok"] and recs[-3]["nts"]["E_ns"] is not None and recs[-3]["chain"], recs[-3].keys()
         assert recs[-2]["dry_run"] and recs[-2]["msg"]["ok"] and recs[-2]["msg"]["anchor"] == "nts" and "dry_run" not in recs[-1], recs[-2:]
         assert not any(g["remote"].get("anchor") == "nts" for g in got[-1:]), got[-1]
-    stop.set()
+    # stop AND JOIN the reader before returning (Survey, 2026-12-20: a daemon thread writing stdout during interpreter shutdown
+    # aborted the selftest with rc 134 on one run in two, after it had printed OK)
+    stop.set(); pub.close(); rd.join(timeout=30); assert not rd.is_alive(), "the SIGNET reader did not stop"
     print(f"bbgad_remote selftest OK -- /SIGNET v2 read through a real caster (a v1 heartbeat skipped), three MARK lines at a hidden "
           f"error recovered to {m['phase_ns'] - float(E):+.1f} ns (sd {m['sd_ns']:.1f}, {m['n_owners']} owners), one owner refused on "
           f"owners, stale corrections refused by receipt age, two sets decided apart, a partial line and pre-existing lines never read; "

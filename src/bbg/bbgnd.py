@@ -604,14 +604,14 @@ def _selftest_marks():
     caster = f"127.0.0.1:{port}"
     cache = tempfile.mkdtemp(prefix="bbgnd-marks-selftest-")
     TF = Fraction(65536 * 10 ** 9, 44100); P12 = Fraction(2218 * 10 ** 6, 9); G12 = Fraction(100_300_0000, 9)
-    cfg = {"HD-T": {"observable": 3, "freq_hz": 100_100_000, "period_ns": str(TF), "grid_phase_ns": "0", "ref": "MadHat",
+    cfg = {"HD-T": {"observable": 3, "freq_hz": 100_100_000, "period_ns": str(TF), "grid_phase_ns": str(MK.HD_GRID_NS), "ref": "MadHat",
                     "chains_ok": ["airspy6"]},
            "RF12-T": {"observable": 4, "freq_hz": 207_000_000, "period_ns": str(P12), "grid_phase_ns": str(G12),
                       "ref": "MadHat", "chains_ok": ["x310"]}}
     MARKS[0] = start_marks(cfg, cache)
     B = {"HD-T": 3 * 3600e9 + 17.25e9 + 123456.0, "RF12-T": 15.438e9 + 1234.0}
     PATH = {"MadHat": 0, "NewHat": 31_250}                       # a receive-path term at NewHat (synthetic)
-    GRID = {"HD-T": (TF, Fraction(0)), "RF12-T": (P12, G12)}
+    GRID = {"HD-T": (TF, MK.HD_GRID_NS), "RF12-T": (P12, G12)}       # HD: the ALFN grid on the TAI-1970 scale (Survey, 2026-12-20)
     now = marks_now_ns(); n_cap = [0]                              # observations on the producers' TAI-1970 scale, as in production
     def mk(prod, sig, t, **kw):
         P, g = GRID[sig]; n = (t - g) // P; lab = g + n * P

@@ -102,6 +102,14 @@ PAIR_S = 600.0               # a producer's offset sample needs a reference conf
 OFFSET_N = 6                 # offset samples kept (median)
 SLOPE_MIN_N, SLOPE_MIN_S = 3, 600.0
 FLAG_REF_RELATIVE, FLAG_STEP_PENDING, FLAG_UNLOCKED, FLAG_LABEL_FREE = 2, 4, 8, 16     # rtcm1313's values
+# THE HD LABEL GRID on the producers' scale (Survey, 2026-12-20).  An HD label is the ALFN's frame start, GPS epoch + ALFN x TF, and
+# since 2026-12-19 every mark and label is on the PHC's scale, TAI since 1970, where the GPS epoch is 315,964,819 s.  So the ALFN
+# grid sits at that epoch mod TF = 79480000000/441 ns (180.227 ms), NOT at 0: a configured 0 left a 180.227 ms seam that turned every
+# label-free -> labelled PROMOTION into a false -180.2 ms step (MEASURED in the intake log, 12-19, four stations).  Derived, never
+# configured: load_config refuses an observable-3 grid that disagrees.
+GPS_EPOCH_TAI_NS = 315_964_819 * 10 ** 9
+TF_HD_NS = Fraction(65536 * 10 ** 9, 44100)
+HD_GRID_NS = GPS_EPOCH_TAI_NS % TF_HD_NS
 MARK_ONLY_OK = {3, 4}        # observables whose label-free marks bbgnd accepts as B mod P on the known grid: ATSC 3.0 bootstrap (4),
                              # and since 12-18 evening HD Radio (3) too, as a PHASE-ONLY track: an HD mark without its ALFN is a phase
                              # mod one frame (1.486 s) and CANNOT anchor the second; a consumer may use it only with an independent
@@ -256,13 +264,20 @@ class SigClockMarks:
             # PROMOTION: a label arrives on a label-free track.  Shift the stored segment (and any candidates) by the whole
             # number of periods that brings the prediction onto the labelled B's cell -- history and continuity kept -- and
             # the track is labelled from here on, so label steps become classifiable.  Never the reverse.
-            k = round((B - pred) / self.period)
-            if k:
-                tr.seg = [(tt, BB + k * self.period, ss) for tt, BB, ss in tr.seg]
-                tr.cand = [(tt, BB + k * self.period, ss) for tt, BB, ss in tr.cand]
-                pred += k * self.period
+            # The label-free history was folded on the CONFIGURED grid and this B is on the station's LABEL grid; they differ by
+            # the SEAM, (label grid - configured grid) folded mod P, plus whole periods.  Move the history across the seam as well
+            # (Survey, 2026-12-20: a seam left in became a false step on every promotion), and log it: a seam is a configuration
+            # fact, never a step.  Zero when the configured grid is the label grid.
+            seam = _fold(Fraction(o["label_gps_ns"]) - self.grid_phase, self.period)
+            k = round((B - (pred - seam)) / self.period)
+            shift = k * self.period - seam
+            if shift:
+                tr.seg = [(tt, BB + shift, ss) for tt, BB, ss in tr.seg]
+                tr.cand = [(tt, BB + shift, ss) for tt, BB, ss in tr.cand]
+                pred += shift
             tr.label_free = False; promoted = int(k)
             ev.update(promoted=True, shift_periods=promoted)
+            if seam: ev["grid_seam_ns"] = float(seam)
         if not label_free: tr.label_ref = Fraction(o["label_gps_ns"])        # the latest label names the grid for the marks that follow
         ev["B_ns"] = float(B)                                                # the event carries the UNWRAPPED B (a label-free mark's integer from the segment)
         d = B - pred
@@ -429,6 +444,12 @@ def load_config(cfg):
     out = {}
     for name, c in cfg.items():
         P, g = _frac(c["period_ns"]), _frac(c.get("grid_phase_ns", 0))
+        if int(c["observable"]) == 3:
+            if P != TF_HD_NS: raise ValueError(f"{name}: an HD SigClock's period is the L1 frame {TF_HD_NS} ns, not {P}")
+            if "grid_phase_ns" in c and g != HD_GRID_NS:
+                raise ValueError(f"{name}: configured grid phase {g} ns is not the ALFN grid on the producers' scale, {HD_GRID_NS} ns "
+                                 f"(the GPS epoch on TAI since 1970, mod TF): omit it or give that value")
+            g = HD_GRID_NS
         if not 0 <= g < P: raise ValueError(f"{name}: grid phase {g} not in [0, period)")
         out[name] = SigClockMarks(name, int(c["observable"]), int(c.get("freq_hz", 0)), P, g, c["ref"], c["chains_ok"])
     return out
@@ -585,6 +606,8 @@ def _selftest():
     import rtcm1313 as R, sigmark as S
     rnd = random.Random(20261218)
     TF = Fraction(65536 * 10 ** 9, 44100); P12 = Fraction(2218 * 10 ** 6, 9); G12 = Fraction(100_300_0000, 9)
+    HDG = HD_GRID_NS; HDGs = f"{HDG.numerator}/{HDG.denominator}"
+    assert HDG == Fraction(79480000000, 441) and abs(float(HDG) - 180_226_757.37) < 0.01     # Survey's value, independently
     T0 = 1_480_000_000 * 10 ** 9; MIN5 = 300 * 10 ** 9
     PATH = {"MadHat": 0, "NewHat": 31_250}                     # receive-path term (ns), a site constant: never a real value
     NCAP = [0]
@@ -599,8 +622,8 @@ def _selftest():
 
     def hd_obs(prod, k, B_true, sd=500.0, **kw):
         t = T0 + k * MIN5
-        alfn = int(t / TF)
-        lab = alfn * TF
+        alfn = int((t - HDG) / TF)
+        lab = HDG + alfn * TF                                       # the ALFN grid on the producers' scale (HD_GRID_NS)
         mark = int(lab + Fraction(B_true) + PATH[prod] + Fraction(rnd.gauss(0, sd)))
         o = {"producer": prod, "t_gps_ns": t, "mark_gps_ns": mark, "label_gps_ns": lab, "sd_ns": sd, **prov("airspy6"),
              "lock_frac": 1.0, "frame_rate_ppb": rnd.gauss(0, 0.5), "frame_rate_sd_ppb": 0.5, "wm_rate_sd_ppb": 0.3}
@@ -610,7 +633,7 @@ def _selftest():
 
     B_hd = 3 * 3600e9 + 17.25e9 + 123456.0
     # --- steady: two producers, reference first; confirmations advance the epoch; offset learned
-    st = SigClockMarks("HD-TEST", 3, 100_100_000, TF, 0, "MadHat", {"airspy6", "rtl2p4"})
+    st = SigClockMarks("HD-TEST", 3, 100_100_000, TF, HDG, "MadHat", {"airspy6", "rtl2p4"})
     for k in range(12):
         for p in ("MadHat", "NewHat"):
             e = st.observe(hd_obs(p, k, B_hd))
@@ -637,7 +660,7 @@ def _selftest():
     # mark-only use is immune to it: B mod Tf did not move
     assert abs(float(_fold(Fraction(p3["theta_ns"]) - Fraction(B_hd), TF))) < 1500
     # --- an EDGE step of +19 us (the decoded station's kind): classified edge
-    st2 = SigClockMarks("HD-X", 3, 1, TF, 0, "MadHat", {"airspy6"})
+    st2 = SigClockMarks("HD-X", 3, 1, TF, HDG, "MadHat", {"airspy6"})
     for k in range(6): st2.observe(hd_obs("MadHat", k, B_hd))
     st2.observe(hd_obs("MadHat", 6, B_hd + 19_000)); e = st2.observe(hd_obs("MadHat", 7, B_hd + 19_000))
     assert e["event"] == "step_confirmed" and e["kind"] == "edge" and abs(e["step_ns"] - 19_000) < 2000, e
@@ -757,15 +780,15 @@ def _selftest():
     #     sd), so it is flagged; under the scatter-scaled rule the limit is 5 x 840 ns and it is confirmed.  A real
     #     +19 us edge step is still caught.
     def run(k_scatter, extra):
-        s_ = SigClockMarks("HD-Y", 3, 1, TF, 0, "MadHat", {"airspy6"}); s_.k_scatter = k_scatter
+        s_ = SigClockMarks("HD-Y", 3, 1, TF, HDG, "MadHat", {"airspy6"}); s_.k_scatter = k_scatter
         if k_scatter == 0: s_.rate_wander = 0.0           # the fixed-rule control also runs without the clock model, which alone passes 3.2 us at 5 min
         for k in range(12):
-            t = T0 + k * MIN5; lab = int(t / TF) * TF
+            t = T0 + k * MIN5; lab = HDG + int((t - HDG) / TF) * TF
             s_.observe({"producer": "MadHat", "t_gps_ns": t, "label_gps_ns": lab, "sd_ns": 50.0, **prov("airspy6"),
                         "mark_gps_ns": int(lab + Fraction(B_hd) + (840 if k % 2 else -840)), "lock_frac": 1.0})
         evs = []
         for j, x in enumerate(extra):
-            t = T0 + (12 + j) * MIN5; lab = int(t / TF) * TF
+            t = T0 + (12 + j) * MIN5; lab = HDG + int((t - HDG) / TF) * TF
             evs.append(s_.observe({"producer": "MadHat", "t_gps_ns": t, "label_gps_ns": lab, "sd_ns": 50.0,
                                    **prov("airspy6"), "mark_gps_ns": int(lab + Fraction(B_hd) + x), "lock_frac": 1.0}))
         return s_, evs
@@ -791,7 +814,7 @@ def _selftest():
         assert st.publish(T0 + 16 * MIN5)["flags"] & FLAG_UNLOCKED
     # ... the HONEST test: the live case, +66 ppb with a claimed sd of 12 (5.4 sd from zero), does NOT set it: the sd is floored
     #     at RATE_SD_FLOOR_PPB (50 ppb: hypot gives 51, 1.3 sd), so a drifting exciter is the step test's business, not a lock failure
-    st_h = SigClockMarks("HD-H", 3, 1, TF, 0, "MadHat", {"airspy6"})
+    st_h = SigClockMarks("HD-H", 3, 1, TF, HDG, "MadHat", {"airspy6"})
     for k in range(3): st_h.observe(hd_obs("MadHat", k, Bs, frame_rate_ppb=66.09, frame_rate_sd_ppb=12.0, wm_rate_sd_ppb=1.0))
     assert not st_h.tracks["MadHat"].unlocked, st_h.tracks["MadHat"].unlocked_why
     # ... and it CLEARS only after UNLOCK_CLEAR_N consecutive locked observations, not the next good one (Caleb)
@@ -809,12 +832,12 @@ def _selftest():
     #     instance via rate_wander 0 and the table bypassed) is a candidate at the second point, as it was live
     MIN20 = 4 * MIN5; RATE = -18.6e-9
     def drift_obs(k, extra=0.0, **kw):
-        t = T0 + k * MIN20; alfn = int(t / TF); lab = alfn * TF
+        t = T0 + k * MIN20; alfn = int((t - HDG) / TF); lab = HDG + alfn * TF
         B_k = B_hd + RATE * (k * MIN20) + extra
         return {"producer": "MadHat", "t_gps_ns": t, "mark_gps_ns": int(lab + Fraction(B_k) + Fraction(rnd.gauss(0, 100.0))),
                 "label_gps_ns": lab, "sd_ns": 100.0, **prov("airspy6"), "lock_frac": 1.0, "frame_rate_ppb": 66.09,
                 "frame_rate_sd_ppb": 12.0, "wm_rate_sd_ppb": 1.0, **kw}
-    sd_ = SigClockMarks("hd:drift", 3, 106_700_000, TF, 0, "MadHat", {"airspy6"})
+    sd_ = SigClockMarks("hd:drift", 3, 106_700_000, TF, HDG, "MadHat", {"airspy6"})
     assert sd_.observe(drift_obs(0))["event"] == "first"
     e1 = sd_.observe(drift_obs(1)); assert e1["event"] == "confirm" and abs(e1["resid_ns"] + 22_320) < 1000, e1   # the live -22.3 us
     for k in range(2, 8):      # k = 2 still rides the prior (the fit takes a slope from SLOPE_MIN_N = 3 points); from k = 3 the rate is fitted
@@ -833,7 +856,7 @@ def _selftest():
     assert not sd_.tracks["MadHat"].unlocked, sd_.tracks["MadHat"].unlocked_why     # +66 +-12 ppb within-capture: locked under the floor
     old_prior = RATE_PRIOR[3]; RATE_PRIOR[3] = 1e-10
     try:
-        sc_ = SigClockMarks("hd:drift0", 3, 106_700_000, TF, 0, "MadHat", {"airspy6"}); sc_.rate_wander = 0.0
+        sc_ = SigClockMarks("hd:drift0", 3, 106_700_000, TF, HDG, "MadHat", {"airspy6"}); sc_.rate_wander = 0.0
         sc_.observe(drift_obs(0)); e0 = sc_.observe(drift_obs(1))
         assert e0["event"] == "step_candidate" and e0["limit_ns"] < 3000, e0        # the live failure, reproduced
     finally:
@@ -854,7 +877,7 @@ def _selftest():
     #     new segment, no step, no STEP_PENDING, offsets reset, usable again after CONFIRM_N observations.  (+30 us since the
     #     clock model: +3 us at 5 min is inside the HD rate wander's allowance, 7.6 us)
     def fresh():
-        s_ = SigClockMarks("HD-P", 3, 1, TF, 0, "MadHat", {"airspy6"})
+        s_ = SigClockMarks("HD-P", 3, 1, TF, HDG, "MadHat", {"airspy6"})
         for k in range(8): s_.observe(hd_obs("MadHat", k, B_hd, sd=200.0))
         return s_
     sc = fresh()
@@ -882,13 +905,13 @@ def _selftest():
     d = R.sigcorr2_decode(R.parse_frames(fr)[0][0])
     assert d["steps"] == 1 and abs(d["age_s"] - 30.0) < 1e-6 and not d["step_pending"]
     E = Fraction(-7_312_456_789)                                  # the consumer's PHC error (a blind step's kind)
-    t = T0 + 8 * MIN5; lab = int(t / TF) * TF
+    t = T0 + 8 * MIN5; lab = HDG + int((t - HDG) / TF) * TF
     mark_c = int(lab + Fraction(B_hd + 19_000) + E)              # same site as the reference: no path term
     Ec = S.label_error_ns(mark_c, lab, d["theta_ns"])
     assert abs(Ec - float(E)) < 2000, Ec - float(E)
     # --- LABEL-FREE HD marks on a FRESH track (observable 3, since 12-18 evening): accepted as a PHASE-ONLY track on the frame
     #     grid (period TF, 1.486 s), published with FLAG_LABEL_FREE; one labelled mark then promotes the track, never demoted after
-    rh = SigClockMarks("hd:fac25053", 3, 106_700_000, TF, 0, "MadHat", {"airspy6"}); B_HD = 123456.0
+    rh = SigClockMarks("hd:fac25053", 3, 106_700_000, TF, HDG, "MadHat", {"airspy6"}); B_HD = 123456.0
     for k in range(6):
         e = rh.observe(hd_obs("MadHat", 30 + k, B_HD, label_gps_ns=None)); assert e["event"] in ("first", "confirm") and e["label_free"], e
     assert rh.tracks["MadHat"].label_free is True
@@ -897,13 +920,45 @@ def _selftest():
     e = rh.observe(hd_obs("MadHat", 36, B_HD)); assert e["event"] == "confirm" and not e["label_free"], e
     assert rh.tracks["MadHat"].label_free is False
     e = rh.observe(hd_obs("MadHat", 37, B_HD, label_gps_ns=None)); assert e["event"] == "confirm" and rh.tracks["MadHat"].label_free is False, e
+    # --- THE HD GRID SEAM (Survey, 2026-12-20).  The live config said 0 for every HD station; the ALFN grid on the producers' scale is
+    #     HD_GRID_NS (180.227 ms).  (a) load_config refuses 0 and derives the grid when it is omitted.  (b) With the wrong grid forced
+    #     in, a label-free track PROMOTED by a label moves across the seam -- logged as grid_seam_ns, never a step (the old code raised
+    #     a -180.2 ms step_candidate here, as it did live on four stations).  (c) The labelled publication carries the LABEL grid, so a
+    #     label-free consumer on the NTS path recovers E from this station alone; with the configured grid on the wire it is refused
+    import bbgld_coldstart as CS
+    base = {"observable": 3, "freq_hz": 106_700_000, "period_ns": f"{TF.numerator}/{TF.denominator}", "ref": "MadHat", "chains_ok": ["airspy6"]}
+    try:
+        load_config({"hd:x": dict(base, grid_phase_ns="0")}); raise AssertionError("an HD grid of 0 must be refused")
+    except ValueError as ex:
+        assert "ALFN grid" in str(ex), ex
+    assert load_config({"hd:x": dict(base)})["hd:x"].grid_phase == HDG and load_config({"hd:x": dict(base, grid_phase_ns=HDGs)})["hd:x"].grid_phase == HDG
+    rs = SigClockMarks("hd:seam", 3, 106_700_000, TF, 0, "MadHat", {"airspy6"})        # the old wrong grid, forced past load_config
+    for k in range(6): assert rs.observe(hd_obs("MadHat", 60 + k, B_HD, label_gps_ns=None))["event"] in ("first", "confirm")
+    e = rs.observe(hd_obs("MadHat", 66, B_HD))
+    assert e["event"] == "confirm" and e["promoted"] and abs(e["grid_seam_ns"] - float(_fold(HDG, TF))) < 1, e
+    for k in range(67, 70): assert rs.observe(hd_obs("MadHat", k, B_HD))["event"] == "confirm"
+    ps = rs.publish(T0 + 69 * MIN5 + 10 ** 9)
+    assert abs(ps["grid_phase_ns"] - float(HDG)) < 1 and not ps["flags"] & FLAG_STEP_PENDING and rs.tracks["MadHat"].steps == 0, ps
+    KEYS = ("sig_id", "freq_hz", "observable", "epoch_gps_ns", "theta_ns", "omega_ns_s", "sd_theta_ns", "sd_omega_ns_s", "cov", "n_clocks",
+            "flags", "ref", "period_ns", "grid_phase_ns", "steps", "last_step_gps_ns", "now_gps_ns")
+    def as_corr(pub): return R.sigcorr2_decode(R.parse_frames(R.sigcorr2_encode(**{k: pub[k] for k in KEYS}))[0][0])
+    E_c = -412_345_678                                                   # the consumer's PHC error (inside NTS's bound of it)
+    oc = hd_obs("MadHat", 69, B_HD)
+    obs_c = [{"sigclock": "hd:seam", "mark_ns": oc["mark_gps_ns"] + E_c, "label_gps_ns": None, "sd_ns": 300.0, "wms_verdict": "PASS"}]
+    nts_c = {"ok": True, "E_ns": float(E_c) + 3e6, "h_ns": 10e6, "n_operators": 3, "n_heard": 3, "members": ["a", "b", "c"], "why": "t"}
+    d = CS.decide({"hd:seam": as_corr(ps)}, obs_c, {"hd:seam": "o1"}, nts=nts_c)
+    assert d["ok"] and d["fine"] == "hd:seam" and abs(float(d["step_ns"]) - E_c) < 3000, (d.get("why"), d.get("refusals"))
+    d = CS.decide({"hd:seam": as_corr(dict(ps, grid_phase_ns=0.0))}, obs_c, {"hd:seam": "o1"}, nts=nts_c)
+    assert not d["ok"] and d["why"] == "no SoOP mark agrees with NTS", d.get("why")
+    print("HD grid seam OK: an HD grid of 0 is refused and the ALFN grid derived; a promotion across the seam is logged, not stepped; "
+          "the labelled frame carries the label grid and a label-free HD consumer recovers E on the NTS path", flush=True)
     # --- the DESK names a label-free HD mark by FREQUENCY: HD-<kHz> from the arm (no SIS) lands on the one configured HD
     #     SigClock at that frequency, the event carrying both names; none or two configured there refuses with the reason
-    cfgd = {"hd:facA": {"observable": 3, "freq_hz": 100_100_000, "period_ns": f"{TF.numerator}/{TF.denominator}", "grid_phase_ns": "0",
+    cfgd = {"hd:facA": {"observable": 3, "freq_hz": 100_100_000, "period_ns": f"{TF.numerator}/{TF.denominator}", "grid_phase_ns": HDGs,
                         "ref": "MadHat", "chains_ok": ["airspy6"]},
-            "hd:facB": {"observable": 3, "freq_hz": 100_900_000, "period_ns": f"{TF.numerator}/{TF.denominator}", "grid_phase_ns": "0",
+            "hd:facB": {"observable": 3, "freq_hz": 100_900_000, "period_ns": f"{TF.numerator}/{TF.denominator}", "grid_phase_ns": HDGs,
                         "ref": "MadHat", "chains_ok": ["airspy6"]},
-            "hd:facB2": {"observable": 3, "freq_hz": 100_900_000, "period_ns": f"{TF.numerator}/{TF.denominator}", "grid_phase_ns": "0",
+            "hd:facB2": {"observable": 3, "freq_hz": 100_900_000, "period_ns": f"{TF.numerator}/{TF.denominator}", "grid_phase_ns": HDGs,
                          "ref": "MadHat", "chains_ok": ["airspy6"]}}
     dk = Desk(cfgd)
     def wire(sig, freq, k): return dict(hd_obs("MadHat", 40 + k, 1000.0, label_gps_ns=None), sigclock=sig, observable=3, freq_hz=freq)

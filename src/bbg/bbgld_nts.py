@@ -35,7 +35,8 @@ TAI_UTC_S = 37
 
 POLICY = {"nts_min_operators": 2,         # Bob, 2026-12-20: "at least two operators agreeing"
           "nts_max_dt_s": 120.0,          # an exchange used for a mark must be this close to it in PHC time
-          "nts_rate_ppm": 100.0,          # bound on the PHC's rate error, carrying an exchange to the mark's time
+          "nts_rate_ppm": 100.0,          # the PHC crystal's tolerance; the carry is (|applied adj| + this) x the gap (Survey: adj can
+                                          # exceed any crystal bound -- the i226 allows 62,500 ppm)
           "nts_floor_ns": 1.0e6}          # the NTS interval's half-width is never taken below 1 ms
 
 
@@ -47,9 +48,19 @@ def parse_rawstats(line):
     try:
         org, rec, xmt, dst = (float(x) for x in w[4:8])
         return {"src": w[2], "org": org, "rec": rec, "xmt": xmt, "dst": dst, "leap": int(w[8]), "mode": int(w[10]),
-                "stratum": int(w[11]), "rootdelay": float(w[14]), "rootdisp": float(w[15])}
+                "stratum": int(w[11]), "rootdelay": float(w[14]), "rootdisp": float(w[15]), "refid": w[16]}
     except ValueError:
         return None
+
+
+def root_of(row, operators=None):
+    """The upstream a server's time comes from, for counting WITNESSES (Survey, 2026-12-20): two stratum-2 operators on one stratum-1
+    are one witness.  A stratum >= 2 server whose refid is an IPv4 address names that upstream; otherwise (stratum 1, a refid like
+    GPS or PPS, an internal or hashed refid) the server's own operator is its root."""
+    rid = row.get("refid") or ""
+    if (row.get("stratum") or 0) >= 2 and re.fullmatch(r"\d+\.\d+\.\d+\.\d+", rid):
+        return "upstream:" + rid
+    return operator_of(row["server"], operators)
 
 
 def operator_of(host, overrides=None):
@@ -70,13 +81,16 @@ class DRing:
         self.t.append(rt_ns); self.d.append(d_ns)
         while self.t and self.t[0] < rt_ns - self.keep: self.t.pop(0); self.d.pop(0)
 
-    def d_at(self, rt_ns, max_gap_s=30.0):
-        """PHC - REALTIME at REALTIME rt_ns, interpolated between bracketing pairs at most max_gap_s apart; None outside."""
+    def d_at(self, rt_ns, max_gap_s=30.0, max_rate=1e-3):
+        """PHC - REALTIME at REALTIME rt_ns, interpolated between bracketing pairs at most max_gap_s apart; None outside, and None
+        across a JUMP (Survey): the two pairs may differ only by a rate (|REALTIME's| <= 500 ppm plus the PHC's) x the gap + 1 ms,
+        so a REALTIME step between them -- which would move every exchange inside the gap -- refuses rather than interpolates."""
         i = bisect.bisect_left(self.t, rt_ns)
         if i < len(self.t) and self.t[i] == rt_ns: return self.d[i]
         if i == 0 or i == len(self.t): return None
         t0, t1 = self.t[i - 1], self.t[i]
         if t1 - t0 > max_gap_s * 1e9: return None
+        if abs(self.d[i] - self.d[i - 1]) > max_rate * (t1 - t0) + 1e6: return None
         return self.d[i - 1] + (self.d[i] - self.d[i - 1]) * (rt_ns - t0) / (t1 - t0)
 
 
@@ -88,7 +102,8 @@ def sample(r, host, d_ns, tai_utc_s=TAI_UTC_S):
     if dly < 0: return None
     dst_ns = int(round((r["dst"] - NTP_UNIX) * 1e9))
     return {"server": host, "t_phc_ns": dst_ns + int(d_ns), "E_ns": float(d_ns) - tai_utc_s * 1e9 - o * 1e9,
-            "bound_ns": (dly / 2.0 + r["rootdelay"] / 2.0 + r["rootdisp"]) * 1e9, "delay_ns": dly * 1e9, "stratum": r["stratum"]}
+            "bound_ns": (dly / 2.0 + r["rootdelay"] / 2.0 + r["rootdisp"]) * 1e9, "delay_ns": dly * 1e9, "stratum": r["stratum"],
+            "refid": r.get("refid")}
 
 
 def consensus(rows, t_ref_ns, policy=None, operators=None):
@@ -99,10 +114,11 @@ def consensus(rows, t_ref_ns, policy=None, operators=None):
     for r in rows:
         dt = abs(r["t_phc_ns"] - t_ref_ns) / 1e9
         if dt > pol["nts_max_dt_s"]: continue
-        b = r["bound_ns"] + dt * pol["nts_rate_ppm"] * 1e3        # ppm x s = us; x 1e3 = ns
+        b = r["bound_ns"] + dt * (abs(r.get("adj_ppm") or 0.0) + pol["nts_rate_ppm"]) * 1e3     # ppm x s = us; x 1e3 = ns
         op = operator_of(r["server"], operators)
         if op not in best or b < best[op]["b"]:
-            best[op] = {"operator": op, "server": r["server"], "E": r["E_ns"], "b": b, "dt_s": round(dt, 1), "stratum": r.get("stratum")}
+            best[op] = {"operator": op, "server": r["server"], "E": r["E_ns"], "b": b, "dt_s": round(dt, 1), "stratum": r.get("stratum"),
+                        "refid": r.get("refid"), "root": root_of(r, operators)}
     heard = sorted(best)
     if len(heard) < pol["nts_min_operators"]:
         return {"ok": False, "why": f"NTS: {len(heard)} operator(s) heard within {pol['nts_max_dt_s']:.0f} s of the mark, need "
@@ -116,9 +132,26 @@ def consensus(rows, t_ref_ns, policy=None, operators=None):
             if depth > top: top, lo, hi = depth, x, ev[i + 1][0]
         else:
             depth -= 1
+    # EVERY region at the top depth (Survey, 2026-12-20): the sweep keeps the FIRST, so a later disjoint region of equal depth -- a wide
+    # honest server agreeing with an honest one in one place and with a liar in another -- was ignored, and the order of the sweep
+    # chose between truth and the liar.  Two disjoint top regions are a split, refused; never a choice
+    regions, depth = [], 0
+    for i, (x, kind, op) in enumerate(ev):
+        if kind == -1:
+            depth += 1
+            if depth == top: regions.append((x, ev[i + 1][0]))
+        else:
+            depth -= 1
+    disjoint = any(r0 > hi + 1e-6 or r1 < lo - 1e-6 for r0, r1 in regions)
     members = sorted(op for op, v in best.items() if v["E"] - v["b"] <= lo + 1e-6 and v["E"] + v["b"] >= hi - 1e-6)
-    out = {"n_heard": len(heard), "n_operators": top, "members": members,
+    roots = sorted({best[op]["root"] for op in members})
+    out = {"n_heard": len(heard), "n_operators": top, "members": members, "roots": roots, "n_roots": len(roots),
            "per_operator": sorted(best.values(), key=lambda v: v["operator"])}
+    if disjoint:
+        return dict(out, ok=False, split=True, why=f"NTS: two disjoint sets of {top} operators agree (a wide server sits in both): split")
+    if top >= pol["nts_min_operators"] and len(roots) < pol["nts_min_operators"]:
+        return dict(out, ok=False, why=f"NTS: {top} operators agree but they share upstreams ({', '.join(roots)}): "
+                                       f"{len(roots)} independent witness(es), need {pol['nts_min_operators']}")
     if top < pol["nts_min_operators"]:
         return dict(out, ok=False, split=True, why=f"NTS: no {pol['nts_min_operators']} operators agree (largest agreeing set {top} of {len(heard)})")
     if 2 * top <= len(heard):
@@ -134,7 +167,26 @@ class NtsFeed:
     def __init__(self, rawstats="/var/log/ntpsec/rawstats", dev="/dev/ptp0", tai_utc_s=TAI_UTC_S, keep_s=3600.0, period_s=5.0):
         self.path, self.dev, self.tai, self.keep, self.period = rawstats, dev, tai_utc_s, keep_s, period_s
         self.ring = DRing(keep_s); self.rows = []; self.hosts = {}; self.pending = []
-        self.lock = threading.Lock(); self.off = None; self.ino = None; self.last_hosts = 0.0; self.fault = None
+        self.lock = threading.Lock(); self.off = None; self.ino = None; self.last_hosts = 0.0; self.fault = None; self.adj = []
+
+    def _adj_ppm(self):
+        """The PHC's APPLIED frequency adjustment, ppm: clock_adjtime with modes = 0 (read-only)."""
+        import ctypes
+        class TX(ctypes.Structure):
+            _fields_ = [("modes", ctypes.c_uint), ("offset", ctypes.c_long), ("freq", ctypes.c_long), ("maxerror", ctypes.c_long),
+                        ("esterror", ctypes.c_long), ("status", ctypes.c_int), ("constant", ctypes.c_long), ("precision", ctypes.c_long),
+                        ("tolerance", ctypes.c_long), ("tv_sec", ctypes.c_long), ("tv_usec", ctypes.c_long), ("tick", ctypes.c_long),
+                        ("ppsfreq", ctypes.c_long), ("jitter", ctypes.c_long), ("shift", ctypes.c_int), ("stabil", ctypes.c_long),
+                        ("jitcnt", ctypes.c_long), ("calcnt", ctypes.c_long), ("errcnt", ctypes.c_long), ("stbcnt", ctypes.c_long),
+                        ("tai", ctypes.c_int), ("pad", ctypes.c_int * 11)]
+        lib = ctypes.CDLL("libc.so.6", use_errno=True)
+        fd = os.open(self.dev, os.O_RDONLY)
+        try:
+            t = TX(); t.modes = 0
+            if lib.clock_adjtime(((~fd) << 3) | 3, ctypes.byref(t)) < 0: raise OSError(ctypes.get_errno(), "clock_adjtime")
+        finally:
+            os.close(fd)
+        return t.freq / 65536.0
 
     def _d_now(self):
         import ctypes
@@ -175,6 +227,7 @@ class NtsFeed:
 
     def step(self):
         rt, d = self._d_now(); self.ring.add(rt, d)
+        self.adj.append((rt, abs(self._adj_ppm()))); self.adj = [x for x in self.adj if x[0] >= rt - self.keep * 1e9]
         if time.time() - self.last_hosts > 600: self._refresh_hosts()
         self.pending += self._read_new()
         keep = []
@@ -198,7 +251,9 @@ class NtsFeed:
             time.sleep(self.period)
 
     def snapshot(self):
-        with self.lock: return list(self.rows)
+        """The rows, each stamped with the LARGEST |applied adj| seen over the ring's window: the rate the carry must cover."""
+        a = max((x[1] for x in self.adj), default=0.0)
+        with self.lock: return [dict(r, adj_ppm=a) for r in self.rows]
 
 
 def _selftest():
@@ -220,6 +275,9 @@ def _selftest():
     dr = DRing(); [dr.add(t * 10 ** 9, 1000 + t) for t in (0, 10, 20)]
     assert dr.d_at(15 * 10 ** 9) == 1015 and dr.d_at(25 * 10 ** 9) is None and dr.d_at(-1) is None
     dr.add(80 * 10 ** 9, 1080); assert dr.d_at(50 * 10 ** 9) is None
+    # a REALTIME STEP between two pairs (Survey): 50 ms in 5 s is no rate -- refused, not interpolated
+    dj = DRing(); dj.add(0, 0); dj.add(5 * 10 ** 9, 50_000_000); assert dj.d_at(2 * 10 ** 9) is None
+    dj2 = DRing(); dj2.add(0, 0); dj2.add(5 * 10 ** 9, 2_000_000); assert dj2.d_at(2 * 10 ** 9) == 800_000      # 400 ppm: a rate
     # consensus: E_true is the PHC's error; honest servers sit within their bound of it
     E_true, T = -1_234_567_890_123.0, 10 ** 18
     def row(server, err_ms, bound_ms, dt_s=5.0):
@@ -234,13 +292,27 @@ def _selftest():
     c = consensus(liars, T); assert c["ok"] and abs(c["E_ns"] - E_true) <= c["h_ns"] and "liar1.net" not in c["members"], c
     # 2 against 2: no majority -> refused
     c = consensus([row("a.op1.net", 0, 5), row("a.op2.net", 1, 5), row("a.op3.net", 300, 5), row("a.op4.net", 301, 5)], T)
-    assert not c["ok"] and c["split"] and "majority" in c["why"], c
+    assert not c["ok"] and c["split"] and ("majority" in c["why"] or "disjoint" in c["why"]), c     # 2 v 2: two disjoint top regions
     # one operator (two servers) is ONE witness
     c = consensus([row("ntp1.wiktel.com", 0, 5), row("ntp2.wiktel.com", 0, 5)], T); assert not c["ok"] and "1 operator" in c["why"], c
     # an exchange too far from the mark is not used; a near one is carried with the rate bound
     c = consensus([row("a.op1.net", 0, 5, dt_s=500), row("a.op2.net", 0, 5)], T); assert not c["ok"], c
     c = consensus([row("a.op1.net", 0, 5, dt_s=60), row("a.op2.net", 0, 5, dt_s=60)], T)
     assert c["ok"] and abs(c["per_operator"][0]["b"] - (5e6 + 60 * 100e3)) < 1, c
+    # ... and the carry covers the APPLIED adj too (Survey): 500 ppm applied over 60 s adds 30 ms
+    c = consensus([dict(row("a.op1.net", 0, 5, dt_s=60), adj_ppm=-500.0), dict(row("a.op2.net", 0, 5, dt_s=60), adj_ppm=-500.0)], T)
+    assert abs(c["per_operator"][0]["b"] - (5e6 + 60 * 600e3)) < 1, c
+    # THE MARZULLO TIE (Survey, 2026-12-20): A honest and wide, B honest and tight at the truth, C a liar inside A.  Two disjoint regions of
+    # depth 2; the sweep's order used to choose -- the truth one way round, the LIAR mirrored.  Both are now a split, refused
+    for sgn in (+1, -1):
+        c = consensus([row("a.wide.net", sgn * 150, 200), row("b.true.net", 0, 5), row("c.liar.net", sgn * 300, 5)], T)
+        assert not c["ok"] and c.get("split") and "disjoint" in c["why"], (sgn, c)
+    # INDEPENDENCE BY UPSTREAM (Survey): two stratum-2 operators whose refid names ONE upstream are one witness
+    up = lambda r, rid: dict(r, stratum=2, refid=rid)
+    c = consensus([up(row("a.op1.net", 0, 5), "192.0.2.7"), up(row("a.op2.net", 1, 5), "192.0.2.7")], T)
+    assert not c["ok"] and "share upstreams" in c["why"] and c["n_roots"] == 1, c
+    c = consensus([up(row("a.op1.net", 0, 5), "192.0.2.7"), up(row("a.op2.net", 1, 5), "192.0.2.8")], T); assert c["ok"] and c["n_roots"] == 2, c
+    assert root_of({"server": "ntp1.wiktel.com", "stratum": 1, "refid": "GPS"}) == "wiktel.com"
     # the floor: two near-identical tight intervals never give a sub-ms half-width
     c = consensus([row("a.op1.net", 0, 0.2), row("a.op2.net", 0.1, 0.2)], T); assert c["ok"] and c["h_ns"] == 1e6, c
     # randomised: honest servers within their bounds always contain the truth
@@ -248,7 +320,8 @@ def _selftest():
         rows = [row(f"s.op{k}.net", rnd.uniform(-1, 1) * b, b) for k, b in enumerate(rnd.uniform(3, 40) for _ in range(rnd.randint(2, 7)))]
         c = consensus(rows, T)
         assert c["ok"] and abs(c["E_ns"] - E_true) <= c["h_ns"] + 1, c
-    print("consensus OK: operators not servers; liars outvoted; no majority refused; rate carry; floor; truth always inside", flush=True)
+    print("consensus OK: operators not servers; liars outvoted; no majority refused; rate carry incl. applied adj; floor; truth always "
+          "inside; a Marzullo tie between disjoint regions is a split either way round; one upstream is one witness; a REALTIME jump refuses", flush=True)
     print("bbgld_nts selftest OK", flush=True)
 
 
