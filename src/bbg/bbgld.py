@@ -3178,6 +3178,10 @@ def remote_setup(ex, steering, phc_dev, log_dir, fake=False, phc_now_ns=None):
         except Exception as e:
             log(f"remote logs NOT opened ({e})")
     pol2 = dict(pol); pol2["remote_pins"] = pins
+    if fake and steer_ok and pol2.get("remote_plant_sign") is None:
+        # a FAKE run has no plant to probe (its release, establish and pins are simulated too): the physical sign is supplied
+        # through the test-only policy key and logged as policy.  A real run always MEASURES it (bbgld_remote._plant_sign)
+        pol2["remote_plant_sign"] = 1
     rc = RM.RemoteClock(KF[0], phc, stepper, establish, release, pins_reader, pol2, log, _remote_event, enders=enders,
                         phc_now_ns=phc_now_ns, on_step=(_remote_on_step if steer_ok else None))
     REMOTE[0] = rc; ex.remote = rc

@@ -34,10 +34,16 @@ THE ONE STEP.  The first accepted decision whose |phase| exceeds step_above_ns i
 
 STEERING, frequency-only, at most one adjfine write per accepted decision (decisions come every 30 s to 5 min; never a
 1 Hz PI on a KF that is only predicting between them).  The KF's rate state is the phase rate UNDER THE APPLIED
-FREQUENCY, so each write tells the KF the rate it just changed by (reanchor with x1 - g*df; the model has no control
-input).  The write is f_new = f_applied + (rate + phase/tau)/g, the commanded change capped at remote_max_ppb, which
-removes the phase over about remote_tau_s while cancelling the measured drift: a deadbeat on the KF, not a PI, because
-the sample interval is irregular and long.  Within remote_slew_fast_above_ns the cap is the gentle one.
+FREQUENCY, so each write tells the KF the rate it just changed by (reanchor with x1 + S*g*df; the model has no control
+input).  The plant is d(phase)/dt = natural + S*g*f: a POSITIVE adjfine SPEEDS the PHC, S = +1 (MEASURED: CLAUDE.md's
++1.005 on the i210, and the 2026-12-20 TimeHat run, where -155.7 ppm applied ran the PHC at -155 ppm against truth).  The
+write is f_new = f_applied - (rate + phase/tau)/(S*g), the commanded change capped at remote_max_ppb, which removes the
+phase over about remote_tau_s while cancelling the measured drift: a deadbeat on the KF, not a PI, because the sample
+interval is irregular and long.  Within remote_slew_fast_above_ns the cap is the gentle one.
+⚠ Until 2026-12-20 this law had S = -1 built in (f + rate/g, + phase/tau), and the selftest's plant had the same
+inversion, so the selftest passed and the 2026-12-20 TimeHat run ran away to -2.45 s
+(docs/measurements/2026-12-20-timehat-cold-start-scored.md).  So S is now MEASURED on the host at start, as the step's
+sign is: +-remote_probe_ppb for remote_probe_dwell_s each way against CLOCK_MONOTONIC, net phase zero, never REALTIME.
 
 THE WOULD-OPEN LOG (Hardy, for HAT item 10): one row per second -- mode and class, the bias term |phase| + k·hypot(KF sd,
 the corrections' own published sd) against the gate (the correction's sd is a bias and must not average down, Hardy), the
@@ -63,7 +69,10 @@ POLICY = {
                                         # between decisions, so a 6 us start is under 100 ns after ~20 min (selftest 1)
     "remote_fast_tau_s": 60.0,          # above remote_slew_fast_above_ns: remove the phase over ~2 decision intervals (half per
                                         # interval, the rule the EXTINT slew found stable under a one-sample delay) ...
-    "remote_max_ppb": 100000.0,         # ... capped at this slew OFFSET from the natural frequency (100 ppm: 80 ms in ~13 min)
+    "remote_max_ppb": 10000.0,          # ... capped at this slew OFFSET from the natural frequency (10 ppm: 8 ms in ~13 min).
+                                        # Was 100 ppm until 2026-12-20: wms folds at the NOMINAL comb period, so its fine time
+                                        # fails beyond about +-20 ppm between the comb and the receiver (Survey, simulated), and
+                                        # a slewed PHC is exactly such a rate.  Raise it only with a rate-aware wms
     "remote_gentle_ppb": 2000.0,        # the cap inside remote_slew_fast_above_ns
     "remote_slew_fast_above_ns": 10000.0,
     "remote_qual_n": 3,                 # consecutive accepted decisions inside the gate before the simulated gate may open
@@ -81,6 +90,10 @@ POLICY = {
                                         # half the phase (Caleb: tau 60 s held for 300 s is x5 per interval -> unstable)
     "remote_plant_gain": 0.9945,        # ns/s of phase per ppb of adjfine: MadHat's i210 value; PER CARD, unmeasured on the i226
     "remote_plant_gain_sd": 0.01,       # its fractional uncertainty: the KF's rate variance grows by (sd * G * df)^2 per write
+    "remote_plant_sign": None,          # +1: a positive adjfine speeds the PHC.  None = MEASURE it at start (the stepper's probe);
+                                        # a policy value overrides the probe, and is for tests only
+    "remote_probe_ppb": 10000.0,        # the plant-sign probe: +this for dwell, -this for dwell, then the original back
+    "remote_probe_dwell_s": 2.0,        # (net phase 0; 20 us excursion at 10 ppm, inside wms's +-20 ppm envelope)
     "remote_step_quiet_s": 120.0,       # after the step, decisions whose mark lies earlier than this far into the post-step PHC
                                         # timescale (plus the step's own size) are refused: their capture straddled the step
     "remote_tick_check_ppm": 1000.0,    # the PHC-ticks ender: PHC against MONOTONIC must advance within this
@@ -190,6 +203,30 @@ class BlindStepper:
         if abs(ns) >= 400_000 and abs(moved - ns) > abs(ns) // 4:
             raise RuntimeError(f"step asked {ns:+d} ns, PHC moved {moved:+d} ns against MONOTONIC: refusing to continue")
         return {"asked_ns": int(ns), "realised_ns": int(moved), "sign": BlindStepper.sign}
+
+    def measure_plant(self, phc, delta_ppb, dwell_s, g_nom, wait=None):
+        """adjfine's sign on this PHC, against MONOTONIC (see measure_plant).  phc: get_freq_ppb/set_freq_ppb."""
+        return measure_plant(phc, self.phc_minus_mono, wait or time.sleep, delta_ppb, dwell_s, g_nom)
+
+
+def measure_plant(phc, read, wait, delta_ppb, dwell_s, g_nom):
+    """MEASURE the sign (and size) of adjfine's effect on the PHC's phase: f0 + delta for dwell, f0 - delta for dwell, f0
+    back.  read() -> PHC minus MONOTONIC in ns (only DIFFERENCES are used and nothing absolute is returned); wait(s) sleeps.
+    The baseline rate cancels in (up - dn), and the net phase change is that baseline alone.  -> {'sign', 'gain', ...};
+    raises if the measured gain is not within a factor 2 of g_nom, since then neither the sign nor the plant is known."""
+    f0 = float(phc.get_freq_ppb())
+    try:
+        r0 = read(); phc.set_freq_ppb(f0 + delta_ppb); wait(dwell_s)
+        r1 = read(); phc.set_freq_ppb(f0 - delta_ppb); wait(dwell_s)
+        r2 = read()
+    finally:
+        phc.set_freq_ppb(f0)
+    up, dn = (r1 - r0) / dwell_s, (r2 - r1) / dwell_s
+    slope = (up - dn) / (2.0 * delta_ppb)                                     # ns/s of phase rate per ppb of adjfine
+    if not (0.5 * g_nom <= abs(slope) <= 2.0 * g_nom):
+        raise RuntimeError(f"adjfine plant probe inconclusive: {slope:+.4f} ns/s per ppb at +-{delta_ppb:.0f} ppb for {dwell_s:.1f} s "
+                           f"(expected magnitude {g_nom:.4f})")
+    return {"sign": 1 if slope > 0 else -1, "gain": abs(slope), "delta_ppb": delta_ppb, "dwell_s": dwell_s}
 
 
 # ------------------------------------------------------------------ run-enders
@@ -350,6 +387,7 @@ class RemoteClock:
         self.mode, self.since, self.reason = "STARTING", now, "no GNSS: waiting for the first accepted remote decision"
         self.f_applied = None                       # the adjfine in force (ppb); read once from the PHC on first use
         self.G = float(self._p("remote_plant_gain")); self.G_sd = float(self._p("remote_plant_gain_sd"))
+        self.S, self.plant = None, None                     # adjfine's sign on THIS PHC: measured below, never assumed when steering
         self.steps, self.step_rec, self.step_blocked, self.qual, self.kill_n = 0, None, None, 0, True
         self.phc_after_step_ns, self.step_quiet_ns = None, 0
         self.last_ok_t, self.last_obs_t, self.last_corr_age, self.last_corr_sd = None, None, None, None
@@ -358,6 +396,7 @@ class RemoteClock:
         self.last_decision = None
         self.enders = enders
         self.gate = {"open": False, "pending_since": None, "closures": 0, "late_closures": 0, "last_row_t": None, "closed_at": None}
+        self._plant_sign()
         self.log(f"would-open gate model: {self._p('remote_gate_ns'):.0f} ns at k = {self._p('remote_gate_k'):.1f} (bias includes the "
                  f"corrections' sd), clocks at +{self._p('remote_gate_clk_phase_s'):.1f} s in the second, timeout {self._p('remote_gate_timeout_s'):.1f} s; "
                  f"plant gain {self.G} +- {self.G_sd * 100:.1f} % (per card; MadHat's i210 value unless policy says otherwise)")
@@ -369,6 +408,29 @@ class RemoteClock:
 
     def _p(self, k): return self.policy.get(k, POLICY[k])
 
+    def _plant_sign(self):
+        """S from policy (tests), else MEASURED by the stepper's probe, else (an observe-only stepper, which writes nothing)
+        +1 assumed and said so.  A probe that fails blocks every decision: no write ever rests on a sign nobody measured."""
+        pol = self.policy.get("remote_plant_sign")
+        if pol is not None:
+            self.S, self.plant = int(pol), {"source": "policy", "sign": int(pol)}
+        elif callable(getattr(self.stepper, "measure_plant", None)):
+            try:
+                m = self.stepper.measure_plant(self.phc, float(self._p("remote_probe_ppb")), float(self._p("remote_probe_dwell_s")), self.G)
+                self.S, self.plant = int(m["sign"]), dict(m, source="measured")
+            except Exception as e:
+                self.plant = {"source": "measured", "error": f"{type(e).__name__}: {e}"}
+                self.step_blocked = f"adjfine plant probe failed: {e}"
+                self.log(f"REMOTE PLANT PROBE FAILED: {e} -- every decision will be ignored; nothing will be written")
+                return
+        else:
+            self.S, self.plant = 1, {"source": "assumed (observe-only: nothing is written)", "sign": 1}
+        self.log(f"remote plant: adjfine sign {self.S:+d} ({self.plant['source']}"
+                 + (f", gain {self.plant['gain']:.4f} ns/s per ppb at +-{self.plant['delta_ppb']:.0f} ppb, {self.plant['dwell_s']:.1f} s each way"
+                    if 'gain' in self.plant else "") + ")")
+        if self.S != 1:
+            self.log("⚠ remote plant: a NEGATIVE adjfine sign is not what any card here has shown; steering will follow the measurement")
+
     def _go(self, mode, reason, now):
         if mode != self.mode:
             self.log(f"remote executive: {self.mode} -> {mode}: {reason}")
@@ -379,8 +441,8 @@ class RemoteClock:
         return self.f_applied
 
     def _f_nat(self):
-        """The frequency at which the KF's measured phase rate is zero: applied + rate / G."""
-        return self._f() + float(self.kf.x[1]) / self.G
+        """The frequency at which the KF's measured phase rate is zero: applied - rate / (S*G)."""
+        return self._f() - float(self.kf.x[1]) / (self.S * self.G)
 
     # ---- the decision
     def on_decision(self, d, now):
@@ -505,25 +567,25 @@ class RemoteClock:
         return self.step_rec
 
     def steer(self, now):
-        """One adjfine write from the KF.  f_nat = the frequency at which the phase would stand still (applied + measured
-        rate / G); the slew term removes the phase over tau_eff, recomputed FROM f_nat every decision so the cap bounds the
+        """One adjfine write from the KF.  f_nat = the frequency at which the phase would stand still (applied - measured
+        rate / (S*G)); the slew term removes the phase over tau_eff, recomputed FROM f_nat every decision so the cap bounds the
         total offset and the next decision can cancel it whole.  tau_eff = max(tau, 2 * T_exp): the slew is HELD until the
         next decision, so a decision T apart removes T/tau of the phase, and more than half is unstable (Caleb: tau 60 s at
         T 300 s is x5 per interval).  Each write tells the KF the rate it changed by, and widens the rate variance by
         (G_sd * G * df)^2 so a big df on an unmeasured plant gain is re-measured, not trusted."""
         x0, x1 = float(self.kf.x[0]), float(self.kf.x[1])
-        f = self._f(); G = self.G
-        f_nat = f + x1 / G                                                   # positive rate (phase growing) -> raise f
+        f = self._f(); G = self.G; SG = self.S * G
+        f_nat = f - x1 / SG                                                  # phase growing (PHC fast) -> LOWER f (S = +1)
         fast = abs(x0) > self._p("remote_slew_fast_above_ns")
         tau = max(self._p("remote_fast_tau_s") if fast else self._p("remote_tau_s"), 2.0 * self.T_exp)
         cap = self._p("remote_max_ppb") if fast else self._p("remote_gentle_ppb")
-        want = (x0 / tau) / G
+        want = -(x0 / tau) / SG                                              # PHC ahead -> slow it
         slew = max(-cap, min(cap, want))
         f_new = f_nat + slew; df = f_new - f
         self.phc.set_freq_ppb(f_new); self.f_applied = f_new
         sd1 = math.sqrt(max(float(self.kf.P[1][1]), 1.0) + (self.G_sd * G * df) ** 2)
-        self.kf.reanchor(x0, x1 - G * df, math.sqrt(max(self.kf.P[0][0], 1.0)), sd1)
-        return {"f_applied_ppb": f_new, "f_nat_ppb": f_nat, "slew_ppb": slew, "df_ppb": df, "wanted_ppb": want, "capped": slew != want,
+        self.kf.reanchor(x0, x1 + SG * df, math.sqrt(max(self.kf.P[0][0], 1.0)), sd1)
+        return {"f_applied_ppb": f_new, "f_nat_ppb": f_nat, "plant_sign": self.S, "slew_ppb": slew, "df_ppb": df, "wanted_ppb": want, "capped": slew != want,
                 "fast": fast, "tau_s": tau, "T_exp_s": self.T_exp, "kf_phase_ns": x0, "kf_rate_ns_s": x1, "rate_sd_after": sd1}
 
     # ---- every second
@@ -540,7 +602,7 @@ class RemoteClock:
             # nothing measures it
             f, f_nat = self._f(), self._f_nat()
             self.phc.set_freq_ppb(f_nat); self.f_applied = f_nat
-            self.kf.reanchor(float(self.kf.x[0]), float(self.kf.x[1]) - self.G * (f_nat - f), math.sqrt(max(self.kf.P[0][0], 1.0)),
+            self.kf.reanchor(float(self.kf.x[0]), float(self.kf.x[1]) + self.S * self.G * (f_nat - f), math.sqrt(max(self.kf.P[0][0], 1.0)),
                              math.sqrt(max(self.kf.P[1][1], 1.0)))
             self._go("HOLDOVER", f"no accepted decision for {now - self.last_ok_t:.0f} s; holding f_nat {f_nat:+.1f} ppb (slew {f - f_nat:+.1f} removed)", now)
             self.qual = 0; self.kill_n = True
@@ -613,14 +675,19 @@ def _selftest():
     log = logs.append
     T0 = 1_800_000_000.0
 
-    # a simulated PHC: true phase (PHC - GPS, ns) integrates D - G*f; a drift the controller must find; PHC time = GPS + phase
+    # a simulated PHC: true phase (PHC - GPS, ns) integrates ps * (gain*f - drift): with ps = +1 a POSITIVE adjfine SPEEDS the
+    # PHC, which is the PHYSICAL plant (MEASURED: CLAUDE.md +1.005 on the i210; the 2026-12-20 TimeHat run, -155.7 ppm applied
+    # -> -155 ppm against truth).  The adjfine that holds the phase still is drift/gain whatever ps is.  ps = -1 is the
+    # INVERTED plant this selftest used until 2026-12-20, when its controller matched it and the real PHC ran away.
+    # PHC time = GPS + phase
     class Sim:
-        def __init__(self, phase, f0, drift, t=T0):
+        def __init__(self, phase, f0, drift, t=T0, ps=1, gain=G):
             self.phase, self.f, self.drift, self.writes, self.steps, self.t = phase, f0, drift, [], [], t
+            self.ps, self.gain = ps, gain
             self.clkid = 99; self.hist = []                     # (t, phase) per advance, for capture-time marks
         def get_freq_ppb(self): return self.f
         def set_freq_ppb(self, v): self.f = v; self.writes.append(v)
-        def advance(self, dt): self.phase += (self.drift - G * self.f) * dt; self.t += dt; self.hist.append((self.t, self.phase))
+        def advance(self, dt): self.phase += self.ps * (self.gain * self.f - self.drift) * dt; self.t += dt; self.hist.append((self.t, self.phase))
         def phc_now_ns(self): return int(self.t * 1e9 + self.phase)
         def phase_at(self, t):
             for tt, ph in reversed(self.hist):
@@ -629,6 +696,8 @@ def _selftest():
         class _St:
             def __init__(s, sim): s.sim = sim
             def step(s, ns): s.sim.phase += ns; s.sim.steps.append(ns); return {"asked_ns": ns, "realised_ns": ns + 3, "sign": 1}
+            def measure_plant(s, phc, delta, dwell, g_nom):            # the REAL probe logic, run against the sim's physics
+                return measure_plant(phc, lambda: s.sim.phase, s.sim.advance, delta, dwell, g_nom)
     pins_ok = ({0: (2, 0), 1: (2, 1), 2: (0, 0), 3: (0, 0)}, 2)
     calls = {"rel": [], "est": 0}
     def release(ch): calls["rel"].append(ch); return [{"pin": p, "chan": c, "rc": 0} for p, c in ch.items()]
@@ -657,9 +726,11 @@ def _selftest():
     sim = Sim(-7_312_456_789.0, 27_800.0, 27_840.0)                       # natural drift 27,840 ns/s; found at 27,800 -> +12 ns/s residual (G)
     steps_hook = []
     rc = make(sim, on_step=lambda t, ns: steps_hook.append((t, ns))); kf = rc.kf
+    assert rc.S == 1 and rc.plant["source"] == "measured" and abs(rc.plant["gain"] - G) < 1e-6 and sim.f == 27_800.0, rc.plant
+    n_w0 = len(sim.writes)                                                    # the probe's three writes (+d, -d, back)
     assert rc.mode == "STARTING" and rc.tick(sim.t)["class"] == "local holdover"
-    e = rc.on_decision(decision(sim, 15.0), sim.t)
-    assert "step" in e and rc.steps == 1 and len(sim.steps) == 1 and abs(sim.steps[0] - 7_312_456_789) < 100, (e, sim.steps)
+    ph_dec = sim.phase; e = rc.on_decision(decision(sim, 15.0), sim.t)
+    assert "step" in e and rc.steps == 1 and len(sim.steps) == 1 and abs(sim.steps[0] + ph_dec) < 100, (e, sim.steps, ph_dec)
     assert calls["rel"] == [{0: 0, 1: 0}] and calls["est"] == 1 and rc.mode == "REMOTE" and rc.kill_n and rc.qual == 0, (calls, rc.mode)
     assert abs(sim.phase) < 100 and e["step"]["watermark_reprove"] and steps_hook == [(sim.t, 7_312_456_789.0 - (sim.phase - sim.steps[0] - (-7_312_456_789.0)) * 0)] or steps_hook[0][1] > 7.3e9
     assert abs(kf.x[0]) < 1e-6 and math.sqrt(kf.P[0][0]) >= 50.0                   # pre-step history discarded
@@ -677,7 +748,7 @@ def _selftest():
     assert abs(sim.phase) < 60 and max(tail) < 150 and max(true_tail) < 150, (sim.phase, max(tail), max(true_tail))
     assert opened and not rc.kill_n and rc.qual >= 3 and rc.mode == "REMOTE", (len(opened), rc.kill_n, rc.qual)
     assert abs(sim.f - sim.drift / G) < 5.0, (sim.f, sim.drift / G)          # the drift was found: applied f cancels it
-    writes = len(sim.writes); assert writes == 90, writes                     # ONE write per accepted post-step decision, never per second
+    writes = len(sim.writes) - n_w0; assert writes == 90, writes              # ONE write per accepted post-step decision, never per second
     assert 25 < rc.T_exp < 35, rc.T_exp                                       # the cadence was measured
     print(f"  1. cold start: stepped {sim.steps[0]/1e9:+.3f} s once (release -> step -> establish, pins preflighted, registered with the "
           f"owner), marks from captures spanning the step refused, then {writes} adjfine writes over 90 decisions (45 min); true phase "
@@ -696,7 +767,7 @@ def _selftest():
     # --- 3. refused decisions change nothing; a far phase AFTER the one step is SLEWED, not stepped
     n_w = len(sim.writes); rc.on_decision(decision(sim, 15.0, ok=False, why="evidence spans fewer than 2 owners"), sim.t)
     assert len(sim.writes) == n_w and rc.n_refused == 1
-    sim.phase += 80e6; sim.hist.append((sim.t, sim.phase))                   # a real 80 ms move after the step
+    sim.phase += 8e6; sim.hist.append((sim.t, sim.phase))                    # a real 8 ms move after the step (10 ppm cap: ~13 min)
     e = rc.on_decision(decision(sim, 15.0), sim.t)
     assert "step" not in e and len(sim.steps) == 1 and e["steer"]["capped"] and abs(e["steer"]["slew_ppb"]) == POLICY["remote_max_ppb"], e["steer"]
     worst_over = [0.0]
@@ -705,7 +776,7 @@ def _selftest():
         rc.on_decision(decision(sim, 15.0), sim.t)
         if sim.phase < 0: worst_over[0] = min(worst_over[0], sim.phase)
     assert abs(sim.phase) < 200 and worst_over[0] > -2000, (sim.phase, worst_over)
-    print(f"  3. a refused decision writes nothing; an 80 ms move AFTER the one step is slewed at the {POLICY['remote_max_ppb']/1e3:.0f} ppm cap "
+    print(f"  3. a refused decision writes nothing; an 8 ms move AFTER the one step is slewed at the {POLICY['remote_max_ppb']/1e3:.0f} ppm cap "
           f"(no second step), back to {sim.phase:+.0f} ns in 50 min, overshoot {worst_over[0]:+.0f} ns")
     # --- 3a. Caleb's cadence trap: 300 s decisions from 10 us, 1 ms and 6 ms, with 60 s of capture-to-decision latency, must
     #         converge without a limit cycle (tau_eff >= 2 T; the phase carried to now by the KF's rate)
@@ -756,6 +827,29 @@ def _selftest():
     print("  3b. the gate's bias term is |phase| + k*hypot(KF sd, correction sd): a 120 ns correction closes it on a confident KF "
           "(closed_at = the row); a row 2.7 s late records closed_at = last row + 2.0; the gate clocks at +clk in the second (0.0 and 0.5 tested); "
           f"opened_at - want_open in ({min(l for _, l in lat):.2f}, {max(l for _, l in lat):.2f}] s over 80 random row offsets at both phases")
+    # --- 3c. the PLANT SIGN is MEASURED, never assumed (the 2026-12-20 TimeHat runaway).  The probe reads +1 on the physical
+    #         plant and -1 on an inverted one; the loop converges on BOTH because it follows the measurement; the OLD law (sign
+    #         forced to -1 on the physical plant) must DIVERGE, which is what proves this case can fire; and a PHC that ignores
+    #         adjfine fails the probe and then nothing is ever written.
+    res = {}
+    for name, ps, pol in (("physical", 1, None), ("inverted", -1, None), ("old law", 1, {"remote_plant_sign": -1})):
+        s4 = Sim(-2e9, 27_800.0, 27_840.0, ps=ps); r4 = make(s4, pol=pol)
+        r4.on_decision(decision(s4, 15.0), s4.t)                                # the one step
+        for s in range(int(r4.step_quiet_ns / 1e9) + 1): s4.advance(1.0); r4.tick(s4.t, dt=1.0)
+        peak = 0.0
+        for k in range(80):                                                     # 40 min at 30 s
+            for s in range(30): s4.advance(1.0); r4.tick(s4.t, dt=1.0)
+            r4.on_decision(decision(s4, 15.0), s4.t); peak = max(peak, abs(s4.phase))
+        res[name] = (r4.S, r4.plant.get("source"), s4.phase, peak, s4.f)
+    assert res["physical"][:2] == (1, "measured") and abs(res["physical"][2]) < 200, res["physical"]
+    assert res["inverted"][:2] == (-1, "measured") and abs(res["inverted"][2]) < 200, res["inverted"]
+    assert res["old law"][:2] == (-1, "policy") and res["old law"][3] > 1e6, res["old law"]          # the mutant: away past 1 ms
+    s5 = Sim(-2e9, 0.0, 0.0, gain=0.0); r5 = make(s5); n5 = len(s5.writes)
+    e5 = r5.on_decision(decision(s5, 15.0), s5.t)
+    assert r5.S is None and "probe" in (r5.step_blocked or "") and e5["event"] == "ignored" and len(s5.writes) == n5 and not s5.steps, (r5.plant, e5)
+    print(f"  3c. plant sign MEASURED: +1 on the physical plant (final {res['physical'][2]:+.0f} ns), -1 on an inverted one (final "
+          f"{res['inverted'][2]:+.0f} ns); the OLD law on the physical plant ran away to {res['old law'][3]/1e6:,.1f} ms in 40 min (the mutant "
+          "fires); a PHC that ignores adjfine fails the probe, so every decision is ignored and nothing is written")
     # --- 4. run-enders: ENDED, frequency held, later decisions ignored, the reason logged
     states = {"dmesg": "clean", "carrier_changes": "3"}
     warns = []
@@ -819,7 +913,7 @@ def _selftest():
         def step(s, ns): sim7.phase += ns // 3; raise RuntimeError("step asked -2000.000 ms, PHC moved +667 ms: refusing")
     rc7 = RemoteClock(BBGKalman([Arm("remote", 15.0, bias=False)]), sim7, BadSt(), establish, release, lambda dev: pins_ok, dict(POLICY), log, evs.append, now=T0)
     e = rc7.on_decision(decision(sim7, 15.0), T0)
-    assert e["event"] == "step_failed" and rc7.mode == "HOLDOVER" and rc7.step_blocked and math.sqrt(rc7.kf.P[0][0]) >= 2e9 - 1, (e, math.sqrt(rc7.kf.P[0][0]))
+    assert e["event"] == "step_failed" and rc7.mode == "HOLDOVER" and rc7.step_blocked and math.sqrt(rc7.kf.P[0][0]) >= abs(e["phase_ns"]) - 1, (e, math.sqrt(rc7.kf.P[0][0]))
     sim6 = Sim(-2e9, 0.0, 0.0)
     def est6(): raise PermissionError("open('/dev/ptp0'): EACCES")
     rc6 = RemoteClock(BBGKalman([Arm("remote", 15.0, bias=False)]), sim6, Sim._St(sim6), est6, release, lambda dev: pins_ok, dict(POLICY), log, evs.append, now=T0)
@@ -833,15 +927,20 @@ def _selftest():
     assert all(("chk_" + k) in ROW_COLS for k in r["checks"])
     class FakePhc:
         clkid = 7
-        def __init__(s): s.off = 5_000_000; s.sign = -1
+        def __init__(s): s.off = 5_000_000; s.sign = -1; s.f = 0.0
         def _adjoffset_raw(s, ns): s.off += s.sign * ns
+        def get_freq_ppb(s): return s.f
+        def set_freq_ppb(s, v): s.f = v
     fp = FakePhc(); clock = {"mono": 10 ** 12}
     def gettime(clkid): clock["mono"] += 1000; return clock["mono"] + (fp.off if clkid == 7 else 0)
     BlindStepper.sign = None; bs = BlindStepper(fp, gettime)
     st = bs.step(-3_000_000)
     assert st["sign"] == -1 and abs(st["realised_ns"] + 3_000_000) < 5000 and fp.off == 2_000_000, (st, fp.off)
+    def fwait(dt): fp.off += G * fp.f * dt                                    # a positive adjfine speeds the PHC against MONOTONIC
+    m = bs.measure_plant(fp, 10000.0, 2.0, G, wait=fwait)
+    assert m["sign"] == 1 and abs(m["gain"] - G) < 1e-3 and fp.f == 0.0 and abs(fp.off - 2_000_000) < 5000, (m, fp.f, fp.off)
     print(f"  6. would-open row has {len(ROW_COLS)} columns; blind stepper measured an INVERTED kernel sign and realised {st['realised_ns']/1e6:+.3f} ms "
-          "against MONOTONIC (no REALTIME read)")
+          f"against MONOTONIC (no REALTIME read); its plant probe read adjfine sign {m['sign']:+d}, gain {m['gain']:.4f}, frequency restored")
     print("bbgld_remote selftest OK")
 
 
