@@ -376,6 +376,10 @@ def _selftest():
         rf = [json.loads(l) for l in open(mp)][-1]
         assert "t_phc_ns" in m and m["t_phc_ns"] == rf["mark_gps_ns"] and rf["sigclock"] == "RF12" and m["t_phc_first_ns"] < m["t_phc_ns"], m
         assert m["phc_rate_ppb"] == 0.0 and 0 < m["phc_rate_sd_ppb"] < 25, m
+        # no rate on the marks (an older arm): the message carries None, never decide()'s 5 ppm widening prior as a rate
+        mn, _ = decide_set([dict(o, frame_rate_ppb=None) for o in (to_obs(json.loads(l)) for l in open(mp).readlines()[-3:])],
+                           corrs_now(latest), owners)
+        assert mn["phc_rate_ppb"] is None and mn["phc_rate_sd_ppb"] is None, mn
         # 2. a label and a checking mark from ONE owner: refused on owners, with the reason (the same two stations pass under
         #    the real owners, so the refusal is the owners rule and nothing else)
         with open(mp, "a") as f: f.write(mark("HD-A", TF, 0, 200.0, True, 600 * 10 ** 9) + mark("RF12", P12, G12, 10.0, False, 602 * 10 ** 9))

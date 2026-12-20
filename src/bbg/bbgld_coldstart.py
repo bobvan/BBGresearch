@@ -264,7 +264,8 @@ def decide(corrs, obs, owners, policy=None, nts=None, epoch_ns=None):
     an NTS split (operators heard but disagreeing) refuses; NTS unheard falls back to the label path with its owner rule.
     epoch_ns: the PHC time the decision is FOR; default the MOST PRECISE usable mark's own time (it then carries nothing, so the
     step keeps its precision), else the latest mark.  Every mark is carried there first (step 0), and the result names it:
-    'epoch_phc_ns' (decide_set stamps the decision with it), 'phc_rate_ppb' (dE/dt), 'phc_rate_sd_ppb', 'rate' (the members)."""
+    'epoch_phc_ns' (decide_set stamps the decision with it), 'phc_rate_ppb' (dE/dt; None when no mark carried a rate),
+    'phc_rate_sd_ppb', 'rate' (the members)."""
     pol = dict(POLICY, **(policy or {}))
     refusals = []
     obs = [r for r in (_identify(o, corrs, refusals) for o in obs) if r is not None]
@@ -278,7 +279,10 @@ def decide(corrs, obs, owners, policy=None, nts=None, epoch_ns=None):
     rate = _phc_rate(use, C, pol)
     use = [_carry(o, rate, epoch_ns) for o in use]
     res = _decide_routes(corrs, use, C, owners, pol, nts, refusals)
-    res.update(epoch_phc_ns=epoch_ns, phc_rate_ppb=rate["ppb"], phc_rate_sd_ppb=rate["sd_ppb"], rate=dict(rate, carried=[
+    # phc_rate_ppb is a MEASUREMENT or None (Caleb, 2026-12-20): with no rate on the wire the prior is this carry's widening, not
+    # a rate, and a consumer that took 0 +- 5000 ppb as one would seed its KF and size its step from it
+    res.update(epoch_phc_ns=epoch_ns, phc_rate_ppb=rate["ppb"] if rate["ok"] else None,
+               phc_rate_sd_ppb=rate["sd_ppb"] if rate["ok"] else None, rate=dict(rate, carried=[
         {"sigclock": o["sigclock"], "gap_s": round(o["gap_s"], 3), "carry_ns": round(o["carry_ns"], 1), "carry_sd_ns": round(o["carry_sd_ns"], 1)}
         for o in use]))
     return res
@@ -628,6 +632,7 @@ def _selftest():
     assert not decide(corrs(), scp, owners, NO_CARRY, nts=N())["ok"]          # what the code did before the carry
     d = decide(corrs(), scp, owners, nts=N())
     assert d["ok"] and abs(float(d["step_ns"] - Er)) < 60 and d["rate"]["source"].startswith("prior"), d.get("why")
+    assert d["phc_rate_ppb"] is None and d["phc_rate_sd_ppb"] is None, (d["phc_rate_ppb"], d["phc_rate_sd_ppb"])   # the prior is not a rate
     # 13d. THE OMEGA SIGN, on an off-frequency station (s = -590 ppb, fac67073's class on TimeHat) that is the ONLY mark with a
     #      rate: p = -(fr + omega) recovers the PHC's -1.3 ppm, and the decision steps.  MUTANT: omega published with its sign
     #      reversed (theta still exact at the capture) puts 1180 ppb x 18 s = 21 us into the carry, and must refuse
