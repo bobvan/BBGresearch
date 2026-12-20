@@ -328,7 +328,7 @@ def _selftest():
         d = decide(corrs(), scene(), owners)
         assert d["ok"] and isinstance(d["step_ns"], Fraction) and abs(float(d["step_ns"] - E)) < 60, (Ez, d.get("why"))
         E = E_save
-    # 1d. a 27-YEAR station bias (hd:fac67073's class: an exciter counter near the year 2000, B ~8.5e17 ns) on SIGCORR v3, with
+    # 1d. a 27-YEAR station bias (one HD exciter's class: a counter near the year 2000, B ~8.5e17 ns) on SIGCORR v3, with
     #     a rate and an age, kept EXACT from the wire through theta + omega x age to the step: the decision lands within the noise.
     #     (A float path loses 128 ns at this magnitude before any rounding of the answer.)
     B_save = B["HD-A"]; B["HD-A"] = Fraction(850_700_000_123_456_789) + Fraction(1, 4)
