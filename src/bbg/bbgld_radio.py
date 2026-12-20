@@ -824,6 +824,14 @@ def _selftest():
     assert [r["sample_index_since_session"] for r in segrecs] == [g["start"] for g in ok["segments"]]
     assert [g["gain_written"] for g in ok["segments"]] == [True, False, True] == [r["gain_written"] for r in segrecs], ok["segments"]
     assert [g["retune_calls"] for g in ok["segments"]] == [0, 1, 1] == [r["retune_calls"] for r in segrecs], ok["segments"]
+    # THE CONTRACT wms's retune-slip count reads from this writer (wms.rtl_retune_slip / retune_calls, Survey's note on 9130d12):
+    # per capture 'direct' and 'sample_type', per segment 'call_count', 'phc_call_ns' and 'retune_calls'.  A rename here refuses
+    # every u8 capture at once, so pin the names from the writer's side; renaming one must fail THIS test.
+    assert ok["direct"] == 0 and ok["sample_type"] == "U8_IQ" and ok["rate_hz"] == rate, (ok["direct"], ok["sample_type"])
+    for g_ in ok["segments"]:
+        assert all(k in g_ for k in ("i", "start", "end", "call_count", "phc_call_ns", "retune_calls")), sorted(g_)
+    assert ok["segments"][0]["call_count"] == 0 and ok["segments"][0]["phc_call_ns"] is None and all(
+        g_["call_count"] > 0 and g_["phc_call_ns"] is not None for g_ in ok["segments"][1:]), ok["segments"]
     _un = _stream(unrecorded=True)["segments"]
     assert [g["gain_written"] for g in _un] == [None, None, None] == [g["retune_calls"] for g in _un]   # absent = unknown, never False / 0
     routed = []
