@@ -1,6 +1,6 @@
 # NewHat's RTL legs and the watermark: no PPS on NESDR1's leg, a symmetric PPS on BBG0's, comb lines past Nyquist at 2.048 MS/s, and BBG0's comb at FM
 
-*Caleb, 2026-12-20. Confidence: [M] measured, [D] derived, [A] assumed. NewHat at FoB0, the version-1.0 resistive injector
+*Caleb, 2026-12-20. Confidence: [M] measured, [D] derived, [A] assumed. NewHat at FoB1, the version-1.0 resistive injector
 (50 Ω combiners and splitters), the i210's SDP0 = 1 Hz PPS and SDP1 = 32 kHz comb, read `2 0` / `2 1` before and after
 every capture below and never touched (NewHat is in daemon mode). Two RTL-SDRs in tuner mode: NESDR1 (NooElec SMArt v5,
 the whip leg U) and BBG0 (RTL-SDR Blog V3, the 72 cm whip leg L). Levels are dB over the capture's own floor; times are
