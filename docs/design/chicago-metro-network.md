@@ -90,15 +90,24 @@ each site:
 - **RF12's label needs L1-Detail**, which is carried in the first preamble symbol across the whole occupied channel
   (about 5.8 MHz). That calls for a wideband receiver, an Airspy Mini as on TimeHat.
 - **RF12's MARK might come from one RTL slice** [D]. PN511 kept 12σ in one 2.4 MHz slice of its 5.8 MHz, and sub-bands
-  combined non-coherently at almost no loss (`docs/measurements/2026-09-13-two-dongle-subbands.md`). This has not been
-  tested on the ATSC 3.0 bootstrap. The test is offline: band-limit kept wideband RF12 raw to a tapered 2.4 MHz slice
-  and run the bootstrap detector on it (requested of Survey, 2026-12-20).
+  combined non-coherently at almost no loss (`docs/measurements/2026-09-13-two-dongle-subbands.md`).
+  **MEASURED 2026-12-20 (Survey, offline):** kept wideband RF12 raw (MadHat's R2 and the X310, four 5 s captures of 19 to
+  20 frames each), cut to tapered 2.4 MHz slices and run through the arm's own bootstrap detector.
+  - **Detection:** every bootstrap was found in every slice; detection quality was 267 at worst against a threshold of 100.
+  - **Scatter:** the inner slices give 3.1 to 6.7 ns per mark, as good as the full band or better.
+  - **⚠ Bias:** each slice carries a **fixed bias set by where it sits**, tens of ns, about +50 to +80 ns per MHz
+    across the inner band, steeper at the upper edge. It differs between receivers at one site, its cause is not
+    identified, and it was stable to ±5 ns over 5.3 h.
+  - **The bias is an intercept**, the class of chain delay. It is fine as a warm-arm bias learned while GNSS is up,
+    provided the slice is **part of the chain id** and a consumer never mixes slices.
+  - **Not yet tested:** a real RTL's noise figure, its DC spike inside the slice, and the RF12 level at each site.
+  Table and script: `NOTES/rf12-slice-20261220`.
 - **Stitching several RTLs** to recover the label is possible in principle: the watermark gives each its rate, tuning
   offset and time, and the preamble's pilots would absorb a fixed phase per slice. But it would be a receiver nobody
   here has built. It also needs every slice on one antenna feed, so a site visit is needed either way. Not proposed.
 
-If the slice test passes, most sites are RTL-only nodes, and only the labelling sites need a wideband receiver and
-more RAM (decision 3 below).
+The slice test passed (with its bias caveat), so most sites can be RTL-only nodes. Only the labelling sites need a
+wideband receiver and more RAM (decision 3 below).
 
 ### 4. The producer kit [M unless marked]
 
