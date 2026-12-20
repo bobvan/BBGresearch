@@ -185,8 +185,15 @@ take NewHat's own GNSS as truth. It is the most direct demonstration that distri
 
   Route (a′) still needs:
   - the u8 reader and the symmetric-PPS fix in wms (Caleb);
-  - an answer for fine time and band delay at FM on BBG0, where the comb is weak (1.2 to 2.7 dB over its local floor),
-    so fine time comes from the bridge rather than the excursion's own comb;
+  - ~~an answer for fine time and band delay at FM on BBG0, where the comb is weak (1.2 to 2.7 dB over its local floor),
+    so fine time comes from the bridge rather than the excursion's own comb;~~ **Corrected 2026-12-20 (Caleb, MEASURED on
+    Survey's 04:11Z raw): the comb IS present at FM on BBG0.** The 1.2 to 2.7 dB was a per-line contrast in 4 kHz
+    windows. Summed across the lines, wms's comb proof passes at all six tunes, and the spread across rival grids is
+    structured, as a comb's is, not flat as a carrier's is. The comb family's coherence is 0.88 to 0.95 against 0.46 to
+    0.49 for the stations'. What remains: at three tunes the coherence (0.88 to 0.89) sits just under wms's 0.9
+    threshold, so today those marks would take their fine time from the bridge, with a 50 ns band-delay bound. Caleb
+    proposes lowering the threshold at excursions to about 0.7, but only after the first one-stream capture shows the
+    excursion's own comb and the bridge agreeing at those tunes;
   - ~~BBG0 moved from its standing contobs run to bbgld's schedule.~~ **Done 2026-12-20 04:29Z (Bob's instruction):**
     contobs ended, and BBG0 runs a report-only watermark proof on bbgld's schedule every 300 s, at the anchor and six FM
     tunes, so the L leg's watermark is recorded continuously before any HD item exists. Its PN511 job was already done
