@@ -36,11 +36,15 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.normpath(os.path.join(HERE, "..", "..", "tools"))
 sys.path.insert(0, HERE); sys.path.append(TOOLS)
-VERSION = "2026-12-18-x-fine-time"
+VERSION = "2026-12-20-pps-edge"
+# (2026-12-18-x-fine-time: fine time inside an excursion from that excursion's own comb)
 # VERSION changes when the time an ACCEPTED mark receives could change: a change of method in the fine time, the cell integer, the rate
 # or the band delay. It does NOT change for a speed-up that is bit-identical on the regression capture, nor for a change in which
 # captures are accepted (a location or refusal rule). The arms hash it into core_version, and the desk starts a new segment on a
 # change, so a bump means "the marks' time may have stepped" and nothing else (the lead + Survey + Caleb, 2026-12-18).
+# 2026-12-20-pps-edge is a bump under that rule, at the lead's request: the SECOND's naming changed method (an anchor may now take the
+# PPS's half-second edge, and the PHC bound is loss- and rate-corrected), so a capture the old code refused can now give marks a whole
+# second it never could, and a reader of a mark must be able to tell which rule named it. Identical on the four kept Airspy captures.
 F_COMB = 32000.0; LINE_HZ = 64000.0; CELL = 1 / LINE_HZ          # 15.625 us
 RIVALS = (32000.0, 64000.0, 16000.0, 12800.0, 20000.0, 25000.0, 40000.0, 50000.0)
 PROOF_MIN_DB = 8.0            # 64k on-minus-mid must clear this AND beat every CONTAINING rival by 3 dB (a grid whose lines land on
@@ -66,6 +70,11 @@ SECOND_POS_MAX_S = 0.005      # the PHC reads (loss- and rate-corrected bound): 
                               # alone accepted any edge within 0.25 s: a structure 31.5 ms past the half second (TimeHat's i226, 5.4 dB
                               # under the PPS on 12-18 16:20Z) is 2,016 cells exactly, so if it ever won every anchor's fold the cell
                               # would be right, test 3 would pass and every mark would be 31.5 ms off.  The guard judges POSITION, not cell.
+                              # ⚠ The +5 ms is MEASURED on the Airspy only; the RTL's least-delayed read latency (32,768-sample libusb
+                              # transfers) is not, so the first one-stream RTL capture's position_ms is that measurement: if it sits above
+                              # +5 ms, measure it per receiver, never widen the bound to pass it.  RESIDUAL (the lead, 12-20): a structure
+                              # inside the 6 ms window AFTER the true edge and 3 dB stronger in every anchor's fold still gives marks off by
+                              # its delay; the margin is the only defence there.
 PPS_EDGE_SEP_S = {"TimeHat": 0.5, "MadHat": 0.5, "NewHat": 0.5}
                               # per HOST (the sidecar's "host"): the PPS's two edges sit EXACTLY this far apart, so either is a whole or a
                               # half second and either gives the same cell (0.5 s = 32,000 cells).  i210 (MadHat, NewHat): PEROUT 1 Hz at the
@@ -1184,8 +1193,8 @@ def _selftest(quick=False):
         # 13. THE U8 READER, THE PPS EDGE RULE AND THE POSITION GUARD (2026-12-20), on one-stream RTL-like captures at 2.048 MS/s (u8,
         #     32,768-sample transfers, host NewHat), every one through load_capture so the sidecar's sample_type picks the dtype:
         F8 = 2.048e6
-        def _u8(tag, **kw):
-            xi_, side_, truth_ = _sim(fs=F8, fmt="U8_IQ", host=kw.pop("host", "NewHat"), xfer=32768, **kw)
+        def _u8(tag, fs_=F8, **kw):
+            xi_, side_, truth_ = _sim(fs=fs_, fmt="U8_IQ", host=kw.pop("host", "NewHat"), xfer=32768, **kw)
             p_ = os.path.join(td, tag + ".iq"); xi_.tofile(p_); json.dump(side_, open(p_[:-3] + ".json", "w"))
             mm_, side_ = load_capture(p_); return solve(mm_, side_), side_, truth_, mm_
         def _terr(r_, side_, truth_):
@@ -1225,10 +1234,28 @@ def _selftest(quick=False):
         except ValueError: pass
         try: solve(mm_ok, dict(s_ok, sample_type="INT16_IQ")); raise AssertionError("a u8 capture was solved as int16")
         except ValueError: pass
+        #  g-i. 2.4 MS/s, the rate every one-stream RTL item runs (Survey's and the lead's review, 2026-12-20), so the deployed path is a
+        #     path this selftest ran.  A cell is 37.5 samples there and a lost 32,768-sample transfer moves fine time 2,917 ns mod cell.
+        #     The PPS here is 4x the comb (margins about 7 to 9 dB; BBG0's measured PPS is 15 dB over a comb edge): the fold's 2 us bins
+        #     cost a straddling PPS edge up to 2.9 dB in this sim while the comb-edge rivals keep their best-aligned bin (a pre-existing
+        #     bias, found here, not changed here), so the default 2x PPS sits on the 3 dB gate at one anchor.
+        F24 = 2.4e6; A24 = {0: (4.0, 4.0), 2: (4.0, 4.0)}
+        u_24, s_24, tr_24, _ = _u8("u8ok24", fs_=F24, pps_amps=A24); e_24 = _terr(u_24, s_24, tr_24)
+        assert u_24["verdict"] == "PASS" and max(abs(e) for e in e_24) < 10.0 and abs(u_24["transfer_mod_cell_ns"] - 2916.67) < 0.1, (u_24["why"], e_24, u_24["transfer_mod_cell_ns"])
+        u_24l, _, _, _ = _u8("u8loss24", fs_=F24, pps_amps=A24, drop_at=(s_24["segments"][1]["start"] + 1000, 32768))
+        assert u_24l["verdict"] == "FAIL" and any("UNMEASURED" in w for w in u_24l["why"]) and "retune_loss" not in u_24l, u_24l["why"]
+        g24 = s_24["segments"][0]; dq_ = (g24["start"] + int(0.6 * (g24["end"] - g24["start"])), 32768)
+        u_24q, _, _, _ = _u8("u8lossQ24", fs_=F24, pps_amps=A24, drop_at=dq_)       # a loss INSIDE an anchor: at 2.4 MS/s its fit breaks
+        assert any(w.startswith("Q0: anchor fit rms") for w in u_24q["why"]) and any("UNMEASURED" in w for w in u_24q["why"]), u_24q["why"]
+        u_20q, _, _, _ = _u8("u8lossQ20", pps_amps=A24, drop_at=(s_ok["segments"][0]["start"] + int(0.6 * (s_ok["segments"][0]["end"] - s_ok["segments"][0]["start"])), 32768))
+        assert u_20q["verdict"] == "FAIL" and not any(w.startswith("Q0: anchor fit rms") for w in u_20q["why"]), u_20q["why"]   # ... at 2.048 it cannot
+        rms24q, rms20q = u_24q["q"][0]["anchor"]["rms_ns"], u_20q["q"][0]["anchor"]["rms_ns"]
         u8_note = (f"; u8 (one-stream RTL, 2.048 MS/s): PASS to {max(abs(e) for e in e_ok):.1f} ns, anchor {rms_cap:.2f} ns capped against {rms_old:.0f} ns "
                    f"with aliased harmonics, a lost 32,768-sample transfer refused by name; a symmetric PPS PASSES on either edge (test 3 2.5 s, "
                    f"t_of within {max(abs(e) for e in e_s):.1f} ns) and is refused from an unlisted host; a late structure winning every fold is "
-                   f"refused by the position guard alone ({u_t['q'][0]['second']['position_ms']:+.1f} ms); a missing or mismatched sample_type raises")
+                   f"refused by the position guard alone ({u_t['q'][0]['second']['position_ms']:+.1f} ms); a missing or mismatched sample_type raises; "
+                   f"at 2.4 MS/s (the deployed rate) PASS to {max(abs(e) for e in e_24):.1f} ns, a lost transfer refused by name, and a loss inside an "
+                   f"anchor breaks its fit ({rms24q:.0f} ns, refused) where at 2.048 MS/s the same loss reads {rms20q:.1f} ns")
         side5 = dict(side, transport={"verdict": "FAIL", "why": ["libairspy dropped 65536"], "test1_counts": {"pass": False}, "test2_count_vs_phc": {"pass": True}})
         assert solve(mm, side5)["verdict"] == "FAIL"
     print(f"wms selftest OK -- clean stream PASS, t_of within {max(abs(e) for e in errs):.1f} ns of truth at three samples, comb proved "
