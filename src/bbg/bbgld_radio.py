@@ -309,7 +309,7 @@ class Worker:
                         time.sleep(0.005)
                     segs.append((float(_lib.rtlsdr_get_center_freq(r.dev)), start, n, call, seg_gain))
                     segx.append({"call_count_after": call_after, "phc_call_ns": p0, "phc_call_after_ns": p1, "settle_n": inflight + settle,
-                                 "gain_written": wrote})
+                                 "gain_written": wrote, "retune_calls": (1 if i > 0 else 0)})
             finally:
                 done.set()
                 for _ in range(100):
@@ -487,7 +487,10 @@ def rtl_stream_record(raw, segs, rep, tunes, rate, direct, ptp):
                   "phc_call_after_ns": x["phc_call_after_ns"], "settle_n": int(x["settle_n"]), "start": int(start), "end": int(start + n),
                   # True/False = the worker did / did not write a gain with this segment's retune (segment 0: the preamble's);
                   # None = not recorded (a session from before 2026-12-20-rtl-gain-written).  gain_db stays the gain IN FORCE.
-                  "gain_written": x.get("gain_written")})
+                  "gain_written": x.get("gain_written"),
+                  # in-stream set_center_freq calls the worker made before this segment's samples (segment 0 is tuned before the
+                  # stream starts: 0); wms counts the RTL retune slip from it first (Caleb's retune_calls(), 2026-12-20)
+                  "retune_calls": x.get("retune_calls")})
     rec = {"stream_version": f"rtl-{WORKER_VERSION}", "rate_hz": float(rate), "sample_type": "U8_IQ", "direct": int(direct),
            "settle_n": (S[-1]["settle_n"] if S else None), "transfer_expected": int(rep["transfer_expected"]), "segments": S,
            "count": count, "overrun": False, "forced_deadline": bool(rep.get("forced_deadline")), "streaming_at_stop": None,
@@ -512,6 +515,7 @@ def stream_segment_records(rec, tunes, cid, device, serial, xtal_hz, c, sess, ad
                     "gain_db_is": "NOMINAL step label (librtlsdr cached echo), not a measured gain", "xtal_hz": xtal_hz,
                     "session_id": sess["session_id"], "sample_index_since_session": g["start"], "nsamp": g["end"] - g["start"],
                     "retune_call_index": g["call_count"], "retunes_before": g["i"], "settle_n": g["settle_n"], "gain_written": g.get("gain_written"),
+                    "retune_calls": g.get("retune_calls"),
                     "retune_shift_note": ("MEASURED: 2 samples lost per tuner-mode set_center_freq, a call to the same frequency included, "
                                          "a gain write adding none: BBG1 and NANO1 at 2.048 MS/s (2026-10-06, "
                                          "docs/measurements/2026-10-06-tuner-vs-direct-epoch-closure-bbg1.md), BBG0 at 2.4 MS/s "
@@ -799,7 +803,7 @@ def _selftest():
         for i, t in enumerate(tunes):
             call = 0 if i == 0 else pos; start = call + settle_n; segs.append((t["fc_hz"], start, t["nsamp"], call, 19.7))
             segx.append({"call_count_after": call if i else 0, "phc_call_ns": None if i == 0 else T0n, "phc_call_after_ns": None if i == 0 else T0n,
-                         "settle_n": settle_n, **({} if unrecorded else {"gain_written": i != 1})}); pos = start + t["nsamp"]
+                         "settle_n": settle_n, **({} if unrecorded else {"gain_written": i != 1, "retune_calls": (1 if i else 0)})}); pos = start + t["nsamp"]
         raw = bytearray(rng.randrange(100, 156) for _ in range(2 * K * B))
         q0 = segs[0][1]; raw[2 * q0:2 * q0 + 2000] = bytes([255]) * 2000          # a rail hit inside Q0: clip_frac must see it
         rep = {"forced_deadline": False, "transfers": {"count_after": n_after, "phc_ns": t_ns, "sample_count": sizes, "dropped_samples": [0] * K},
@@ -819,7 +823,9 @@ def _selftest():
     assert len(segrecs) == 3 and all(r["iq"] == "/x/s.iq" and r["iq_shared"] for r in segrecs)
     assert [r["sample_index_since_session"] for r in segrecs] == [g["start"] for g in ok["segments"]]
     assert [g["gain_written"] for g in ok["segments"]] == [True, False, True] == [r["gain_written"] for r in segrecs], ok["segments"]
-    assert [g["gain_written"] for g in _stream(unrecorded=True)["segments"]] == [None, None, None]     # absent = unknown, never False
+    assert [g["retune_calls"] for g in ok["segments"]] == [0, 1, 1] == [r["retune_calls"] for r in segrecs], ok["segments"]
+    _un = _stream(unrecorded=True)["segments"]
+    assert [g["gain_written"] for g in _un] == [None, None, None] == [g["retune_calls"] for g in _un]   # absent = unknown, never False / 0
     routed = []
     w = Worker("rtl-T", "T", "/nonexistent"); w.capture_stream = lambda c: routed.append(c["id"])
     w.capture_seq({"id": "one:1", "stream": "one", "tunes": tunes})
