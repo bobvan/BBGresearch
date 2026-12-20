@@ -12,10 +12,14 @@ Per QUIET segment (role Q, the 30.048 MHz tune where the PPS is resolvable):
           fitted per Q by a quadratic (the Mini's rate wanders ppb/s), and the Q-to-Q bridge is a cubic HERMITE matching
           phase AND rate at both edges (a straight line was wrong by up to 4 ns on calretune6);
   cell    the PPS: the segment's power folded at one PHC second with the comb's rate; the best slot, the next slot, the
-          margin in dB, and the edge refined to a fraction of a sample; the comb edge nearest it is the whole second;
-  second  which PHC second: the least-delayed PHC read bounds the edge's PHC time from above; it is named only if that
-          bound sits within SECOND_MARGIN_S of a whole or half second (a 1 Hz square has both edges; which one stands out
-          is the injector's).
+          margin in dB, and the edge refined to a fraction of a sample; the comb edge nearest it is the whole second.  The
+          PPS's OWN other edge is excused from the rivals where the host states its edges are exactly 0.5 s apart
+          (PPS_EDGE_SEP_S; 2026-12-20), so a symmetric PPS is accepted on either edge and test 3 counts half seconds;
+  second  which PHC second: the least-delayed PHC read bounds the edge's PHC time from above (loss- and rate-corrected); it
+          is named whole or half second by that bound, and the edge must sit within SECOND_POS_MIN_S..SECOND_POS_MAX_S of it
+          (the POSITION GUARD, 2026-12-20: a structure that wins every fold off the second is refused by where it is).
+Samples: the sidecar's sample_type (INT16_IQ from the Airspy worker, U8_IQ from bbgld's one-stream RTL item); a missing or
+unknown type is refused.  A counted loss is located only where the receiver's loss quantum is measured (RETUNE_QUANTA).
 Per EXCURSION (role X): the comb family chosen by COHERENCE, never by power (at 207 MHz the strongest folded powers are
 not the comb), its fine time against the Q bridge (comb-at-X), and the carry.
 THE DROP VERDICT, four tests, each with its number and tolerance, PASS only if all pass:
@@ -55,6 +59,28 @@ ANCHOR_RMS_MAX_NS = 50.0      # a Q anchor whose quadratic fit leaves more than 
                               # the anchor holding a 1,441,792-sample reported drop read 507 ns and a rate 1,074 ppb off, and every
                               # downstream verdict (comb-at-X at 207, closure, block location) failed without naming it.
 SECOND_MARGIN_S = 0.25        # the edge's PHC bound must be this close to a whole/half second
+SECOND_POS_MIN_S = -0.001     # ... and, the POSITION GUARD (2026-12-20), the chosen edge must sit between these of that whole/half second by
+SECOND_POS_MAX_S = 0.005      # the PHC reads (loss- and rate-corrected bound): an upper bound, so the edge's position is the least-delayed
+                              # read's latency, MEASURED +0.2 to +2.1 ms on 423 Airspy anchors (TimeHat, MadHat, 12-18/19; the negative
+                              # values in those records, to -2.35 ms, were located retune losses the old bound ignored).  SECOND_MARGIN_S
+                              # alone accepted any edge within 0.25 s: a structure 31.5 ms past the half second (TimeHat's i226, 5.4 dB
+                              # under the PPS on 12-18 16:20Z) is 2,016 cells exactly, so if it ever won every anchor's fold the cell
+                              # would be right, test 3 would pass and every mark would be 31.5 ms off.  The guard judges POSITION, not cell.
+PPS_EDGE_SEP_S = {"TimeHat": 0.5, "MadHat": 0.5, "NewHat": 0.5}
+                              # per HOST (the sidecar's "host"): the PPS's two edges sit EXACTLY this far apart, so either is a whole or a
+                              # half second and either gives the same cell (0.5 s = 32,000 cells).  i210 (MadHat, NewHat): PEROUT 1 Hz at the
+                              # forced 50 % duty, 62,500,000 ticks of 8 ns per half.  TimeHat's i226: rising at +500 ms exactly, falling on
+                              # the second (the lead, 2026-12-20).  With it stated, the PPS's OWN other edge is excused from the margin's
+                              # rivals and test 3 counts half seconds; an unlisted host keeps the partner as a rival (a symmetric PPS is then
+                              # refused, as before).  MEASURED 2026-12-20: NewHat's L leg (BBG0, PPS unpadded, DC) folds its two edges to
+                              # 27.3 and 27.15 dB, so the old rule read a margin of 0.13 dB on a PPS 15 dB over a comb edge.
+PPS_PARTNER_TOL_S = 6e-6      # the partner window about best +/- the separation (3 bins of 2 us; the two edges are exact on the PHC's tick)
+SAMPLE_TYPES = {"INT16_IQ": (np.int16, 0.0, 1.0),               # libairspy int16, used raw (every threshold here is a ratio)
+                "U8_IQ": (np.uint8, 127.5, 1.0 / 127.5)}        # librtlsdr u8, (v - 127.5) / 127.5 (bbgld_radio's one-stream RTL record)
+FINE_FR_MAX = 0.4             # fine_series sums comb lines only to |f| <= this x fs (2026-12-20): at 2.048 MS/s (one period per 64-sample
+                              # grid) kmax 96 reached +-3.07 MHz, past Nyquist, so aliased lines carried wrong labels: a one-sample (488 ns)
+                              # sawtooth and an anchor rms of 106-126 ns on NESDR1, against 1.45 ns capped.  At 6 and 10 MS/s the cap is
+                              # 150 and 250, above kmax: the Airspy's K, and every Airspy record, are unchanged
 CLOSURE_TOL_NS = 50.0         # test 4, when a mark inside the gap RIDES the bridge (no comb fine time at that X)
 CLOSURE_INT_TOL_NS = 3906.25  # test 4 when every X in the gap has its own comb fine time: the bridge then carries only the cell
                               # INTEGER, and a quarter cell is the integer check
@@ -210,11 +236,12 @@ def folded_families(src, a, b, fs, top=6, sep_hz=1500.0, bw=1.5e6):
     return out
 
 
-def fine_series(src, a, b, o, fs, f0, blk=BLOCK, kmax=96):
+def fine_series(src, a, b, o, fs, f0, blk=BLOCK, kmax=96, fr_max=FINE_FR_MAX):
     """Per block: (centre TRUE sample, fine time mod CELL, coherence, amplitude).  src(i, j) reads RECORDED samples i..j;
     o = true index - recorded index (samples lost before this segment).  Blocks start on the GLOBAL grid of the true index;
     one block is in memory at a time."""
     G, per = fold_grid(fs); s0 = a + o; a_ = (-s0) % G; a += a_; s0 += a_; blk = (blk // G) * G
+    if fr_max: kmax = min(kmax, int(fr_max * fs * 2 * per / LINE_HZ))  # in band only (FINE_FR_MAX): no alias carries a wrong label
     K = np.array([k for k in range(-kmax, kmax + 1) if k % (2 * per) == 0]); fr = K / (2 * per) * LINE_HZ; out = []
     g = np.arange(-CELL / 2, CELL / 2, 5e-9); E = np.exp(2j * np.pi * np.outer(g, fr))
     for i in range((b - a) // blk):
@@ -253,9 +280,14 @@ def hermite(qa, qb):
     return f, int(k)
 
 
-def pps_cell(src, a, b, o, fs, r, bin_s=2e-6, ncand=4, chunk=1 << 22):
+def pps_cell(src, a, b, o, fs, r, bin_s=2e-6, ncand=4, chunk=1 << 22, edge_sep_s=None):
     """Fold the segment's power at one PHC second (fs / r samples); -> the best slot and its rivals, the edge refined.
-    Power is decimated chunk by chunk; sample labels are TRUE indices (recorded + o)."""
+    Power is decimated chunk by chunk; sample labels are TRUE indices (recorded + o).
+    RIVALS (2026-12-20): every candidate but the best, and the strongest bin outside the candidates' windows.  With edge_sep_s
+    stated (PPS_EDGE_SEP_S, per host) the PPS's OWN other edge, the strongest bin within PPS_PARTNER_TOL_S of best +/- edge_sep_s,
+    is EXCUSED and recorded (partner_db); without it the partner stays a rival.  Until 2026-12-20 the rivals were only the
+    candidates near a whole number of half seconds from the best (the partner among them) plus that bin, so a symmetric PPS read
+    a margin of 0 and a structure between the half seconds was never judged."""
     dec = max(1, int(round(fs * bin_s))); per = fs / r / dec; s0 = a + o
     n = ((b - a) // dec) * dec; chunk = (chunk // dec) * dec; parts = []
     for i in range(0, n, chunk):
@@ -263,14 +295,28 @@ def pps_cell(src, a, b, o, fs, r, bin_s=2e-6, ncand=4, chunk=1 << 22):
     e = np.concatenate(parts); del parts; nb = int(per)
     ph = np.minimum((np.arange(e.size) % per).astype(np.int64), nb - 1)
     prof = np.bincount(ph, weights=e, minlength=nb)[:nb] / np.maximum(np.bincount(ph, minlength=nb)[:nb], 1)
-    md = np.median(prof); p2 = prof.copy(); cands = []
+    md = np.median(prof); p2 = prof.copy(); cands = []; ib = []
     for _ in range(ncand):
-        i = int(np.argmax(p2)); p2[[(i + k) % nb for k in range(-20, 21)]] = md
+        i = int(np.argmax(p2)); p2[[(i + k) % nb for k in range(-20, 21)]] = md; ib.append(i)
         cands.append({"sample": float(s0 + i * dec), "db": float(10 * np.log10(prof[i] / md))})
-    best = cands[0]
-    rival = max([c["db"] for c in cands[1:] if abs(((c["sample"] - best["sample"]) / (fs / r / 2)) % 1 - 0.5) > 0.45] + [float(10 * np.log10(p2.max() / md))])
+    best = cands[0]; partner = None
+    if edge_sep_s:
+        tolb = max(1, int(np.ceil(PPS_PARTNER_TOL_S * fs / dec)))
+        for sgn in ((1,) if edge_sep_s == 0.5 else (1, -1)):
+            c = int(round(ib[0] + sgn * edge_sep_s * per)) % nb; win = [(c + k) % nb for k in range(-tolb, tolb + 1)]
+            j = win[int(np.argmax(prof[win]))]
+            if partner is None or prof[j] > prof[partner]: partner = j
+        p2[[(partner + k) % nb for k in range(-20, 21)]] = md            # the partner is not the strongest-other-bin rival either
+    near_p = lambda i: partner is not None and min((i - partner) % nb, (partner - i) % nb) <= 20
+    rivals = [c["db"] for c, i in zip(cands[1:], ib[1:]) if not near_p(i)] + [float(10 * np.log10(p2.max() / md))]
+    rival = max(rivals)
     n0 = refine_edge(src, a, b, o, best["sample"], fs / r)
-    return {"edge_sample": n0, "db": best["db"], "next_db": rival, "margin_db": best["db"] - rival, "candidates": cands, "bin_s": dec / fs}
+    out = {"edge_sample": n0, "db": best["db"], "next_db": rival, "margin_db": best["db"] - rival, "candidates": cands, "bin_s": dec / fs,
+           "edge_sep_s": edge_sep_s}
+    if partner is not None:
+        out["partner"] = {"db": (float(10 * np.log10(prof[partner] / md)) if prof[partner] > 0 else None),   # None: no sample folded there
+                          "offset_s": float(((partner - ib[0]) % nb) * dec / fs * r), "excused": True}
+    return out
 
 
 def refine_edge(src, a, b, o, n0, per, W=32, U=16):
@@ -295,21 +341,45 @@ def read_bound(side):
     delivery latency's spread about it.  Latency only ADDS, so the least-delayed read is the bound."""
     T = side["transfers"]; n = np.asarray(T["count_after"], np.float64); t = np.asarray(T["phc_ns"], np.float64); fs = side["rate_hz"]
     lat = t - n / fs * 1e9; i = int(np.argmin(lat)); t0, n0 = t[i], n[i]
-    return (lambda s: t0 + (s - n0) / fs * 1e9), {"rel_min_ms": 0.0, "rel_median_ms": float(np.median(lat - lat[i]) / 1e6),
-                                                 "rel_max_ms": float((lat - lat[i]).max() / 1e6), "n_reads": int(n.size)}
+    def f(s): return t0 + (s - n0) / fs * 1e9
+    f.t0_ns, f.n0 = float(t0), int(n0)         # the least-delayed read, for the position guard's loss- and rate-corrected bound
+    return f, {"rel_min_ms": 0.0, "rel_median_ms": float(np.median(lat - lat[i]) / 1e6),
+               "rel_max_ms": float((lat - lat[i]).max() / 1e6), "n_reads": int(n.size)}
 
 
 # ---------------------------------------------------------------------------------------------------------- solve
-def load_capture(cs16, side_path=None):
-    side = json.load(open(side_path or (os.path.splitext(cs16)[0] + ".json")))
-    mm = np.memmap(cs16, dtype=np.int16, mode="r")
+def sample_format(side):
+    """The sidecar's sample_type -> (dtype, offset, scale).  REFUSES a missing or unknown type rather than guess: an int16 stream
+    read as u8 (or the reverse) folds noise into a plausible comb (2026-12-20, the contract with the lead's one-stream RTL record)."""
+    st = (side or {}).get("sample_type")
+    if st not in SAMPLE_TYPES:
+        raise ValueError(f"sample_type {st!r} in the sidecar: wms reads only {sorted(SAMPLE_TYPES)}, and does not guess")
+    return SAMPLE_TYPES[st]
+
+
+def load_capture(path, side_path=None):
+    """The capture (one stream file: .cs16 from the Airspy worker, .iq u8 from a one-stream RTL item) and its sidecar; the
+    memmap's dtype is the sidecar's sample_type."""
+    side = json.load(open(side_path or (os.path.splitext(path)[0] + ".json")))
+    mm = np.memmap(path, dtype=sample_format(side)[0], mode="r")
     return mm, side
+
+
+def _to_c64(v, out_re, out_im):
+    """Interleaved raw samples -> the two float32 halves, offset and scaled by their dtype (int16 unchanged, bit for bit)."""
+    if v.dtype == np.uint8:
+        out_re[:] = (v[0::2].astype(np.float32) - 127.5) * np.float32(1.0 / 127.5); out_im[:] = (v[1::2].astype(np.float32) - 127.5) * np.float32(1.0 / 127.5)
+    else:
+        out_re[:] = v[0::2]; out_im[:] = v[1::2]
 
 
 def iq(mm, a, b):
     """Recorded samples a..b as complex64, with no wider intermediate (8 bytes per sample; the old form went through a
-    complex128 temporary, 28 bytes per sample at peak)."""
-    out = np.empty(b - a, np.complex64); out.real = mm[2 * a:2 * b:2]; out.imag = mm[2 * a + 1:2 * b:2]; return out
+    complex128 temporary, 28 bytes per sample at peak).  int16 is used raw; u8 is (v - 127.5) / 127.5."""
+    out = np.empty(b - a, np.complex64); v = mm[2 * a:2 * b]
+    if v.dtype == np.uint8: _to_c64(v, out.real, out.imag)
+    else: out.real = v[0::2]; out.imag = v[1::2]
+    return out
 
 
 class Source:
@@ -317,15 +387,18 @@ class Source:
     mapped page stays in the process (a memmap's touched pages count in RSS; they are reclaimable, but the bound asserted in
     the selftest is of the process, so it reads through the page cache instead).  For an in-memory array it slices."""
     def __init__(self, mm):
-        self.mm = mm; self.fd = None; self.off0 = 0
+        self.mm = mm; self.fd = None; self.off0 = 0; self.dt = np.dtype(getattr(mm, "dtype", np.int16)); self.bps = 2 * self.dt.itemsize
         fn = getattr(mm, "filename", None)
         if fn is not None:
             self.fd = os.open(fn, os.O_RDONLY); self.off0 = int(getattr(mm, "offset", 0) or 0)
     def __call__(self, i, j):
         n = max(0, j - i)
         if self.fd is None: return iq(self.mm, i, j)
-        v = np.frombuffer(os.pread(self.fd, 4 * n, self.off0 + 4 * i), np.int16)
-        out = np.empty(v.size // 2, np.complex64); out.real = v[0::2]; out.imag = v[1::2]; return out
+        v = np.frombuffer(os.pread(self.fd, self.bps * n, self.off0 + self.bps * i), self.dt)
+        out = np.empty(v.size // 2, np.complex64)
+        if self.dt == np.uint8: _to_c64(v, out.real, out.imag)
+        else: out.real = v[0::2]; out.imag = v[1::2]
+        return out
     def close(self):
         if self.fd is not None: os.close(self.fd); self.fd = None
     def __del__(self): self.close()
@@ -350,6 +423,12 @@ LOCATE_MARGIN_NS = 2000.0     # ... and every rival outside this, or the loss is
                               # REFUSES: that is correct, so do not widen the margin to make a new rate pass (the lead, 12-18).
                               # A retune loss is read from test 3 only when its gap sits within test 3's OWN tolerance of
                               # -k x quantum (no second constant: 40 > 23.4 at 6 MS/s was a hole that let k = 0 through).
+RETUNE_QUANTA = {"INT16_IQ": RETUNE_QUANTUM, "U8_IQ": None}
+                              # by sample_type, standing for the DRIVER (libairspy int16, librtlsdr u8).  The RTL's is UNMEASURED: its
+                              # natural unit is one USB transfer (32,768 samples at bbgld's buflen), and a loss there need not sit at a
+                              # retune, so a counted loss on a U8_IQ capture is REFUSED by name, never located or corrected with 8192.
+                              # ⚠ At 2.048 MS/s a cell is exactly 32 samples, so ANY lost transfer is a whole number of cells: invisible to
+                              # the anchors' fine time; only tests 2 and 3 and the position guard see it (the record's transfer_mod_cell_ns).
 
 
 def _q_anchor(src, a, b, o, fs):
@@ -429,11 +508,19 @@ def _compositions(k, m):
 def solve(mm, side, device=None):
     _t0w, _t0c = time.perf_counter(), time.process_time()
     fs = float(side["rate_hz"]); segs = side["segments"]; st = int(SETTLE_S * fs); device = device or side.get("device")
+    stype = side.get("sample_type"); fmt = sample_format(side)
+    if getattr(mm, "dtype", None) is not None and np.dtype(mm.dtype) != np.dtype(fmt[0]):
+        raise ValueError(f"the capture is {np.dtype(mm.dtype)} and the sidecar says {stype}: refusing to read one as the other")
+    quantum = RETUNE_QUANTA[stype]; host = side.get("host"); edge_sep = PPS_EDGE_SEP_S.get(host)
     Q = [g for g in segs if (g.get("role") or "").upper().startswith("Q")]
     X = [g for g in segs if g not in Q]
     rec = {"wms_version": VERSION, "capture_id": side.get("capture_id"), "device": device, "rate_hz": fs,
-           "fold_grid": fold_grid(fs)[0], "grid_origin": 0, "q": [], "x": [], "tests": {}, "why": []}
-    rec["wms_id"] = hashlib.sha256(f"{side.get('capture_id')}|{VERSION}|{fs}|{SETTLE_S}|{BLOCK}|{RETUNE_QUANTUM}".encode()).hexdigest()[:24]
+           "fold_grid": fold_grid(fs)[0], "grid_origin": 0, "q": [], "x": [], "tests": {}, "why": [],
+           "sample_type": stype, "retune_quantum": quantum, "host": host, "pps_edge_sep_s": edge_sep}
+    te = side.get("transfer_expected")
+    if te:   # a lost transfer's fine-time step, folded to +-half a cell: 0 means the anchors cannot see one (2.048 MS/s: always 0)
+        m = (te / fs) % CELL; rec["transfer_mod_cell_ns"] = float(min(m, CELL - m) * 1e9)
+    rec["wms_id"] = hashlib.sha256(f"{side.get('capture_id')}|{VERSION}|{fs}|{SETTLE_S}|{BLOCK}|{quantum}".encode()).hexdigest()[:24]
     tb, lat = read_bound(side); rec["read_latency"] = lat; src = source(mm)
     # ---- transport (tests 1, 2) from the sidecar
     tr = side.get("transport") or {}
@@ -465,26 +552,44 @@ def solve(mm, side, device=None):
         """Everything that depends on the TRUE sample index (recorded index + samples lost before that segment): anchors,
         PPS cell, the second, tests 3-4, the excursions.  offsets: {segment i: lost samples before it}."""
         out = {"q": [], "x": [], "tests": {}}; qfits = []
+        # the PHC bound on a TRUE index: from the least-delayed read, its own count made true (the samples lost before it), at the
+        # anchors' median rate (2026-12-20).  The old bound counted recorded samples at the nominal rate, so every located loss
+        # between that read and an edge moved the edge's bound EARLY by loss/fs (-2.35 ms on TimeHat Q4 after two 8192 losses)
+        n0r = tb.n0; seg0 = next((g for g in segs if n0r < g["end"]), segs[-1] if segs else None)
+        n0t = n0r + (offsets.get(seg0["i"], 0) if seg0 is not None else 0)
+        rq = float(np.median([q0["rate"]["r"] for _, _, _, q0 in qinfo])) if qinfo else 1.0
+        tbt = lambda s_true: tb.t0_ns + (s_true - n0t) * rq / fs * 1e9
         for g, a, b, q0 in qinfo:
             q = dict(q0); o = offsets.get(g["i"], 0)
             fit = once(("anchor", g["i"], o), lambda: _q_anchor(src, a, b, o, fs))
             if fit["coh"] < COH_MIN: why.append(f"Q{g['i']}: fine-time coherence {fit['coh']:.2f} < {COH_MIN}")
             if fit["rms_ns"] > ANCHOR_RMS_MAX_NS: why.append(f"Q{g['i']}: anchor fit rms {fit['rms_ns']:.0f} ns > {ANCHOR_RMS_MAX_NS:.0f}: a drop or a step inside the anchor")
             q["anchor"] = fit; qfits.append(fit)
-            pc = once(("pps", g["i"], o), lambda: pps_cell(src, a, b, o, fs, q["rate"]["r"])); q["pps"] = pc
+            pc = once(("pps", g["i"], o), lambda: pps_cell(src, a, b, o, fs, q["rate"]["r"], edge_sep_s=edge_sep)); q["pps"] = pc
             tau, _ = q_eval(fit, pc["edge_sample"] / fs); k = np.round((pc["edge_sample"] / fs - tau) / CELL)
             q["n_edge"] = float((tau + k * CELL) * fs)                      # TRUE index of the comb edge nearest the PPS edge
             q["pps_minus_edge_ns"] = float((pc["edge_sample"] - q["n_edge"]) / fs * 1e9)
             q["cell_margin_ns"] = float(CELL / 2 * 1e9 - abs(q["pps_minus_edge_ns"]))
-            tb_ns = tb(pc["edge_sample"] - o); frac = (tb_ns % 1e9) / 1e9; near = round(frac * 2) / 2
+            tb_ns = tbt(pc["edge_sample"]); frac = (tb_ns % 1e9) / 1e9; near = round(frac * 2) / 2; pos = frac - near
             q["second"] = {"t_upper_ns": int(tb_ns), "phc_s": int(tb_ns // 1e9) + (1 if near == 1.0 else 0), "edge_at": (0.0 if near in (0.0, 1.0) else 0.5),
-                           "margin_s": float(SECOND_MARGIN_S - abs(frac - near))}
+                           "margin_s": float(SECOND_MARGIN_S - abs(pos)), "edge": ("whole" if near in (0.0, 1.0) else "half"),
+                           "position_ms": float(pos * 1e3), "position_allowed_ms": [SECOND_POS_MIN_S * 1e3, SECOND_POS_MAX_S * 1e3]}
             if q["second"]["margin_s"] < 0: why.append(f"Q{g['i']}: edge {frac:.3f} s past the read bound, outside the second margin")
+            elif not SECOND_POS_MIN_S <= pos <= SECOND_POS_MAX_S:
+                why.append(f"Q{g['i']}: the chosen PPS edge sits {pos * 1e3:+.1f} ms from the {q['second']['edge']} second by the PHC reads (allowed "
+                           f"{SECOND_POS_MIN_S * 1e3:+.0f} to {SECOND_POS_MAX_S * 1e3:+.0f} ms): not the PHC's own edge, or samples lost that the bound does not know")
             if pc["margin_db"] < 3.0: why.append(f"Q{g['i']}: PPS slot margin {pc['margin_db']:.1f} dB < 3")
             q["offset_samples"] = o; out["q"].append(q)
         qs = out["q"]; t3 = []
         for qa, qb in zip(qs, qs[1:]):
-            ka = round((qb["second"]["phc_s"] + qb["second"]["edge_at"]) - (qa["second"]["phc_s"] + qa["second"]["edge_at"]))
+            dsec = (qb["second"]["phc_s"] + qb["second"]["edge_at"]) - (qa["second"]["phc_s"] + qa["second"]["edge_at"])
+            if edge_sep == 0.5:     # the two edges exactly 0.5 s apart (PPS_EDGE_SEP_S): anchors may use either, and test 3 counts half seconds
+                k2 = int(round(2 * dsec)); ka = k2 // 2 if k2 % 2 == 0 else k2 / 2
+            else:
+                ka = round(dsec)
+                if qa["second"]["edge"] != qb["second"]["edge"]:
+                    why.append(f"Q{qa['i']}/Q{qb['i']}: the anchors chose different PPS edges ({qa['second']['edge']}, {qb['second']['edge']}) and host "
+                               f"{host!r} states no edge separation (PPS_EDGE_SEP_S)")
             r = 0.5 * (qa["rate"]["r"] + qb["rate"]["r"]); pred = ka * fs / r; got = qb["pps"]["edge_sample"] - qa["pps"]["edge_sample"]
             sd = fs * ka * max(qa["rate"]["sd_ppm"], qb["rate"]["sd_ppm"]) * 1e-6
             tol = max(PPS_EDGE_TOL_CELL * CELL * fs, 4 * sd, fs * ka * abs(qa["rate"]["r_ppm"] - qb["rate"]["r_ppm"]) * 1e-6)
@@ -552,13 +657,19 @@ def solve(mm, side, device=None):
     why0 = []; r0 = build({}, why0)
     # ---- a RETUNE LOSS: test 3 short by a whole number of quanta -> locate the blocks among the retunes by the comb at X / closure
     t3 = r0["tests"]["3_pps_vs_comb"]["pairs"]; chosen, corr = r0, None
-    if t3 and not r0["tests"]["3_pps_vs_comb"]["pass"]:
-        ks = [int(round(-p["gap_samples"] / RETUNE_QUANTUM)) for p in t3]
-        quantised = sum(ks) > 0 and all(k >= 0 and abs(p["gap_samples"] + k * RETUNE_QUANTUM) <= p["tol_samples"] for p, k in zip(t3, ks))
+    # QN: the measured quantum where there is one; on a U8_IQ capture (none measured) a loss never reaches the location below, and
+    # QN is only the unit of the floor-shift warning: one USB transfer
+    QN = quantum or int(side.get("transfer_expected") or RETUNE_QUANTUM)
+    if t3 and not r0["tests"]["3_pps_vs_comb"]["pass"] and quantum is None:
+        rec["why"].append(f"test 3: {[round(p['gap_samples'], 1) for p in t3 if not p['pass']]} samples off the comb's count on a {stype} capture: "
+                          "this receiver's loss quantum is UNMEASURED (RETUNE_QUANTA), so a loss is neither located nor corrected")
+    elif t3 and not r0["tests"]["3_pps_vs_comb"]["pass"]:
+        ks = [int(round(-p["gap_samples"] / QN)) for p in t3]
+        quantised = sum(ks) > 0 and all(k >= 0 and abs(p["gap_samples"] + k * QN) <= p["tol_samples"] for p, k in zip(t3, ks))
         if not quantised:
-            rem = [round(p["gap_samples"] + k * RETUNE_QUANTUM, 1) for p, k in zip(t3, ks)]
+            rem = [round(p["gap_samples"] + k * QN, 1) for p, k in zip(t3, ks)]
             rec["why"].append(f"test 3: {[round(p['gap_samples'], 1) for p in t3 if not p['pass']]} samples short: NOT a whole number of "
-                              f"{RETUNE_QUANTUM}-sample retune losses (remainder {rem} samples against {[round(p['tol_samples'], 1) for p in t3]}): "
+                              f"{QN}-sample retune losses (remainder {rem} samples against {[round(p['tol_samples'], 1) for p in t3]}): "
                               "a different loss, or a device with another block size")
         else:
             qi = [q["i"] for q in r0["q"]]; cands = []
@@ -572,7 +683,7 @@ def solve(mm, side, device=None):
                 for d in combo: lost_at.update(d)                      # retune j (transition j -> j+1) lost lost_at[j] blocks
                 offsets = {}; cum = 0
                 for g in segs:
-                    offsets[g["i"]] = cum; cum += lost_at.get(g["i"], 0) * RETUNE_QUANTUM
+                    offsets[g["i"]] = cum; cum += lost_at.get(g["i"], 0) * QN
                 w = []; r = build(offsets, w)
                 dx = [abs(x["comb_at_x"]["D_ns"]) for x in r["x"] if x.get("comb_at_x", {}).get("present")]
                 cl = [abs(t["closure_ns"]) for t in r["tests"]["4_closure"]["pairs"]]
@@ -588,20 +699,20 @@ def solve(mm, side, device=None):
                 # one retune between the Q pair (a Q -> Q plan): test 3 alone places the blocks; nothing to choose
                 win = cands[0]; win["discriminator"] = "unique"
                 if win["score_ns"] is not None and win["score_ns"] > LOCATE_TOL_NS:
-                    rec["why"].append(f"retune loss of {ks} x {RETUNE_QUANTUM} at the only retune does not close on the comb at X: {win['score_ns']:.0f} ns")
+                    rec["why"].append(f"retune loss of {ks} x {QN} at the only retune does not close on the comb at X: {win['score_ns']:.0f} ns")
                 else: chosen, corr = win["r"], win; why0 = win["why"]
             elif not any(c["discriminator"] == "comb_at_X" for c in scored):
-                rec["why"].append(f"retune loss of {ks} x {RETUNE_QUANTUM} samples cannot be LOCATED among {len(cands)} assignments: no coherent comb at any "
+                rec["why"].append(f"retune loss of {ks} x {QN} samples cannot be LOCATED among {len(cands)} assignments: no coherent comb at any "
                                   "excursion (test 4 checks the total between Q and cannot assign it)")
             else:
                 scored.sort(key=lambda c: c["score_ns"]); win = scored[0]
                 rival = scored[1]["score_ns"] if len(scored) > 1 else float("inf")
                 if win["score_ns"] > LOCATE_TOL_NS or rival < LOCATE_MARGIN_NS:
-                    rec["why"].append(f"retune loss of {ks} x {RETUNE_QUANTUM} not located: best assignment {win['lost_at']} leaves comb-at-X D {win['score_ns']:.0f} ns "
+                    rec["why"].append(f"retune loss of {ks} x {QN} not located: best assignment {win['lost_at']} leaves comb-at-X D {win['score_ns']:.0f} ns "
                                       f"(bound {LOCATE_TOL_NS:.0f}), next {rival:.0f} ns (needs {LOCATE_MARGIN_NS:.0f})")
                 else:
                     chosen, corr = win["r"], win; why0 = win["why"]
-            rec["retune_loss"] = {"quantum": RETUNE_QUANTUM, "blocks_per_pair": ks, "gap_samples": [p["gap_samples"] for p in t3],
+            rec["retune_loss"] = {"quantum": QN, "blocks_per_pair": ks, "gap_samples": [p["gap_samples"] for p in t3],
                                   "candidates": [{"lost_at": c["lost_at"], "score_ns": c["score_ns"], "closure_ns": c.get("closure_ns"), "discriminator": c["discriminator"],
                                                   "gap_after": c["gap_after"]} for c in cands]}
     rec["why"].extend(why0); rec["q"], rec["x"] = chosen["q"], chosen["x"]; rec["tests"].update(chosen["tests"])
@@ -632,7 +743,7 @@ def solve(mm, side, device=None):
                 rec["transport_explained"] = (f"test 2 steps {[round(b) for _, b, _, _ in resid]} with NO loss: test 3 passes "
                                               f"({[round(p_['gap_samples'], 1) for p_ in t3]} of {[round(p_['tol_samples'], 1) for p_ in t3]} samples) across the Q{lo}..Q{hi} "
                                               "bracket that holds every stepped retune, so the steps are the delivery floor moving, not lost samples")
-                big = [(a, round(d)) for a, b, c, d in resid if abs(d) >= RETUNE_QUANTUM / 2]
+                big = [(a, round(d)) for a, b, c, d in resid if abs(d) >= QN / 2]
                 if big: rec["transport_floor_shift_warning"] = f"delivery-floor shift of half a quantum or more at retunes {big} (samples): not lost samples (test 3 counts those), but large"
             else:
                 rec["why"].append(f"transport FAIL not explained: steps {uncovered} (retune, logged samples) at retunes outside the Q bracket Q{lo}..Q{hi}, which no comb test counts")
@@ -647,17 +758,17 @@ def solve(mm, side, device=None):
             # half a quantum or more.  A step at a retune OUTSIDE the Q bracket is covered by no comb test: fatal.
             steps = (tr.get("test2_count_vs_phc") or {}).get("steps", [])
             qi_all = [q["i"] for q in r0["q"]]; lo, hi = (min(qi_all), max(qi_all)) if qi_all else (None, None)
-            pred_steps = {str(st_["from"]): corr["lost_at"].get(str(st_["from"]), 0) * RETUNE_QUANTUM for st_ in steps}
+            pred_steps = {str(st_["from"]): corr["lost_at"].get(str(st_["from"]), 0) * QN for st_ in steps}
             resid = [(st_["from"], float(st_["step_samples"]), pred_steps[str(st_["from"])], float(st_["step_samples"]) - pred_steps[str(st_["from"])]) for st_ in steps]
             rec["transport_step_residual_samples"] = [{"retune": a, "logged": b, "located": c, "residual": d, "covered_by_test3": (lo is not None and lo <= a < hi)}
                                                       for a, b, c, d in resid]
             uncovered = [(a, round(b)) for a, b, c, d in resid if not (lo is not None and lo <= a < hi) and abs(d) > max(p_["tol_samples"] for p_ in t3)]
             if steps and not uncovered:
                 explained = True
-                rec["transport_explained"] = (f"test 2 steps {[round(b) for _, b, _, _ in resid]} = the located retune loss {corr['lost_at']} x {RETUNE_QUANTUM} "
+                rec["transport_explained"] = (f"test 2 steps {[round(b) for _, b, _, _ in resid]} = the located retune loss {corr['lost_at']} x {QN} "
                                               f"plus a delivery-floor shift of {[round(d) for *_, d in resid]} samples; every stepped retune lies between Q{lo} and Q{hi}, "
                                               "where test 3 counts the loss exactly")
-                big = [(a, round(d)) for a, b, c, d in resid if abs(d) >= RETUNE_QUANTUM / 2]
+                big = [(a, round(d)) for a, b, c, d in resid if abs(d) >= QN / 2]
                 if big: rec["transport_floor_shift_warning"] = f"delivery-floor shift of half a quantum or more at retunes {big} (samples): not lost samples (test 3 counts those), but large"
             else:
                 rec["why"].append(f"transport FAIL not explained: steps {uncovered} (retune, logged samples) at retunes outside the Q bracket Q{lo}..Q{hi}, which no comb test counts")
@@ -678,10 +789,10 @@ def solve(mm, side, device=None):
             xr["retune_correction"] = {"method": "none", "samples": 0, "ns": 0.0, "sd_ns": 0.0, "closure_ns": closure, "cal_id": None,
                                        "discriminator": "none", "basis": "test 3 within tolerance: no retune loss in this capture"}
         else:
-            resid = max(abs(p["gap_samples"] + k * RETUNE_QUANTUM) for p, k in zip(t3, ks))
+            resid = max(abs(p["gap_samples"] + k * QN) for p, k in zip(t3, ks))
             xr["retune_correction"] = {"method": "count", "samples": o, "ns": o / fs * 1e9, "sd_ns": resid / fs * 1e9, "closure_ns": closure, "cal_id": None,
-                                       "discriminator": corr["discriminator"], "lost_at": corr["lost_at"], "quantum": RETUNE_QUANTUM,
-                                       "basis": f"measured in THIS capture: test 3 short by {ks} x {RETUNE_QUANTUM}, located at retunes {corr['lost_at']} "
+                                       "discriminator": corr["discriminator"], "lost_at": corr["lost_at"], "quantum": QN,
+                                       "basis": f"measured in THIS capture: test 3 short by {ks} x {QN}, located at retunes {corr['lost_at']} "
                                                 f"by {corr['discriminator']} ({corr['score_ns'] if corr['score_ns'] is not None else float('nan'):.0f} ns; "
                                                 f"next candidate {scored[1]['score_ns'] if len(scored) > 1 else float('nan'):.0f} ns)"}
     rec["verdict"] = "PASS" if not rec["why"] else "FAIL"
@@ -754,11 +865,17 @@ def fine_time_source(rec, n):
 
 # ------------------------------------------------------------------------------------------------------- selftest
 def _sim(fs=6e6, plan=((30.048e6, 1.2), (207.0e6, 0.8), (30.048e6, 1.2)), eps=-3.5e-6, ramp=8e-9, tick_ns=3.2, d=0.9e-6,
-         pps_at_s=1.0, drop_at=None, seed=3, phc0_ns=1_234_567_891_000_000_000, x_comb_amp=0.25, x_wobble_ns=0.0, x_drifter_ns=0.0, x_drifter_amp=0.25, start_transient=None, q_raster=None):
+         pps_at_s=1.0, drop_at=None, seed=3, phc0_ns=1_234_567_891_000_000_000, x_comb_amp=0.25, x_wobble_ns=0.0, x_drifter_ns=0.0, x_drifter_amp=0.25, start_transient=None, q_raster=None,
+         fmt="INT16_IQ", host="TimeHat", xfer=65536, pps_sym=False, pps_amps=None, pps_late=None):
     """A physically simulated stream: comb edges on the tick grid, a PPS square's edges at every whole and half PHC
     second (the comb edge at the whole second coincides with the PPS edge: one clock), band-limited, the receiver's rate
     (1+eps) wandering by `ramp`/s, a band delay at 207 MHz of -3.9 ns, Gaussian noise, and a transfer log with latency.
-    Sample n's PHC time (truth): t(n) = n/fs/(1+eps) + 0.5*ramp*(n/fs)^2 + t_rx0."""
+    Sample n's PHC time (truth): t(n) = n/fs/(1+eps) + 0.5*ramp*(n/fs)^2 + t_rx0.
+    2026-12-20: fmt "U8_IQ" writes librtlsdr's u8 ((v - 127.5) / 127.5, peak 0.6 of full scale); host names the PPS_EDGE_SEP_S entry;
+    xfer is the transfer size the PHC reads are logged at; pps_sym gives the half-second edge the comb's sign there (the two edges then
+    fold EQUAL, as a high-pass tap's spikes or NewHat's L leg do: by default the falling edge cancels the coincident comb edge);
+    pps_amps {segment: (whole, half)} sets the two edges' amplitudes per Q; pps_late (s, amp) adds an edge-like structure that late
+    after every whole second, which is 2,016 cells exactly at 31.5 ms."""
     rng = np.random.default_rng(seed); parts = []; segs = []; s = 0; t_rx0 = 0.3217
     xs = []; s_ = 0                                                       # the excursions' sample spans, for the wobble
     for fc, secs in plan:
@@ -787,7 +904,11 @@ def _sim(fs=6e6, plan=((30.048e6, 1.2), (207.0e6, 0.8), (30.048e6, 1.2)), eps=-3
         sg = np.where(k % 2 == 0, 1.0, -1.0); amp = np.ones(k.size) * (1.0 if fc < 1e8 else x_comb_amp)   # X: the comb 12 dB down, as at 207 MHz on calretune6; 0 = no comb at X
         # the PPS: edges at whole (+) and half (-) seconds, 6 dB stronger than a comb edge at Q
         kp = np.arange(int(np.floor(tn[0] / 0.5)) - 1, int(np.ceil(tn[-1] / 0.5)) + 1)
-        te = np.r_[te, kp * 0.5 + dd]; sg = np.r_[sg, np.where(kp % 2 == 0, 1.0, -1.0)]; amp = np.r_[amp, np.full(kp.size, 2.0 if fc < 1e8 else 0.0)]
+        aw, ah = (pps_amps or {}).get(i, (2.0, 2.0)); aw, ah = (aw, ah) if fc < 1e8 else (0.0, 0.0)
+        te = np.r_[te, kp * 0.5 + dd]; sg = np.r_[sg, np.where(kp % 2 == 0, 1.0, 1.0 if pps_sym else -1.0)]; amp = np.r_[amp, np.where(kp % 2 == 0, aw, ah)]
+        if pps_late and fc < 1e8:
+            kl = np.arange(int(np.floor(tn[0])) - 1, int(np.ceil(tn[-1])) + 1)
+            te = np.r_[te, kl + pps_late[0] + dd]; sg = np.r_[sg, np.ones(kl.size)]; amp = np.r_[amp, np.full(kl.size, float(pps_late[1]))]
         y = np.zeros(n, np.complex128); lo = 0.3 + 0.001 * i
         def add_edges(te_, sg_, amp_, fcar):
             # sample index of each edge: invert t_true locally (linear in the segment); band-limited edge shape
@@ -821,13 +942,18 @@ def _sim(fs=6e6, plan=((30.048e6, 1.2), (207.0e6, 0.8), (30.048e6, 1.2)), eps=-3
         for g in segs:                                                # the worker records boundaries in the RECORDED frame
             for key in ("start", "end"):
                 if g[key] > drop_at[0]: g[key] = max(drop_at[0], g[key] - drop_at[1])
-    cnt = np.arange(65536, x.size + 1, 65536); lat = rng.uniform(1e6, 4e6, cnt.size)
+    cnt = np.arange(xfer, x.size + 1, xfer); lat = rng.uniform(1e6, 4e6, cnt.size)
     # the PHC reads: truth of the LAST sample delivered (+ latency); a lost block makes later reads later for the count
     lost_before = lambda c: (drop_at[1] if drop_at is not None and c > drop_at[0] else 0)
     phc = [int(phc0_ns + t_true(c + lost_before(c)) * 1e9 + l) for c, l in zip(cnt, lat)]
-    xi = np.empty(2 * x.size, np.int16); xi[0::2] = np.clip(np.round(x.real), -32768, 32767); xi[1::2] = np.clip(np.round(x.imag), -32768, 32767)
-    side = {"capture_id": "simcap", "device": "airspy-2E9C7DD7", "rate_hz": fs, "segments": segs,
-            "transfers": {"count_after": cnt.tolist(), "phc_ns": phc, "dropped_samples": [0] * cnt.size, "sample_count": [65536] * cnt.size},
+    if fmt == "U8_IQ":
+        k_ = 0.6 * 127.5 / max(np.abs(x.real).max(), np.abs(x.imag).max())
+        xi = np.empty(2 * x.size, np.uint8); xi[0::2] = np.clip(np.round(x.real * k_ + 127.5), 0, 255); xi[1::2] = np.clip(np.round(x.imag * k_ + 127.5), 0, 255)
+    else:
+        xi = np.empty(2 * x.size, np.int16); xi[0::2] = np.clip(np.round(x.real), -32768, 32767); xi[1::2] = np.clip(np.round(x.imag), -32768, 32767)
+    side = {"capture_id": "simcap", "device": ("rtl-SIM" if fmt == "U8_IQ" else "airspy-2E9C7DD7"), "rate_hz": fs, "segments": segs,
+            "sample_type": fmt, "host": host, "transfer_expected": xfer,
+            "transfers": {"count_after": cnt.tolist(), "phc_ns": phc, "dropped_samples": [0] * cnt.size, "sample_count": [xfer] * cnt.size},
             "transport": {"verdict": "PASS", "test1_counts": {"pass": True}, "test2_count_vs_phc": {"pass": True}}}
     def truth(n):
         """(whole PHC seconds as an int, fraction) of sample n IN THE INJECTION-POINT FRAME: the ADC saw the sample d later
@@ -1055,13 +1181,61 @@ def _selftest(quick=False):
         assert r10["verdict"] == "FAIL" and any(w.startswith("Q0: comb not proved") for w in r10["why"]), r10["why"]
         raster_note = (f"rival rule: comb {p40['db'][64000]:.1f} dB with a 40k raster at {p40['db'][40000]:.1f} PASSES and records it; "
                        f"a 16k raster at {p16['db'][16000]:.1f} against {p16['db'][64000]:.1f} REFUSES, at {p16c['db'][16000]:.1f} passes")
+        # 13. THE U8 READER, THE PPS EDGE RULE AND THE POSITION GUARD (2026-12-20), on one-stream RTL-like captures at 2.048 MS/s (u8,
+        #     32,768-sample transfers, host NewHat), every one through load_capture so the sidecar's sample_type picks the dtype:
+        F8 = 2.048e6
+        def _u8(tag, **kw):
+            xi_, side_, truth_ = _sim(fs=F8, fmt="U8_IQ", host=kw.pop("host", "NewHat"), xfer=32768, **kw)
+            p_ = os.path.join(td, tag + ".iq"); xi_.tofile(p_); json.dump(side_, open(p_[:-3] + ".json", "w"))
+            mm_, side_ = load_capture(p_); return solve(mm_, side_), side_, truth_, mm_
+        def _terr(r_, side_, truth_):
+            out_ = []
+            for g_ in side_["segments"]:
+                n_ = (g_["start"] + g_["end"]) // 2; w_, f_ = t_of(r_, n_); wt_, ft_ = truth_(n_); out_.append((w_ - wt_) * 1e9 + (f_ - ft_) * 1e9)
+            return out_
+        #  a. a compliant u8 capture PASSES, to a few ns, and the record names the format and the unmeasured quantum
+        u_ok, s_ok, tr_ok, mm_ok = _u8("u8ok"); e_ok = _terr(u_ok, s_ok, tr_ok)
+        assert u_ok["verdict"] == "PASS" and max(abs(e) for e in e_ok) < 10.0, (u_ok["why"], e_ok)
+        assert u_ok["sample_type"] == "U8_IQ" and u_ok["retune_quantum"] is None and u_ok["transfer_mod_cell_ns"] == 0.0, u_ok
+        #  b. the in-band harmonic cap FIRES: the same anchor without it (kmax 96 past Nyquist) reads the aliased-label sawtooth
+        g0_ = s_ok["segments"][0]; a0_, b0_ = g0_["start"] + int(SETTLE_S * F8), g0_["end"]; src_ = source(mm_ok)
+        f0_ = folded_families(src_, a0_, b0_, F8, top=1)[0][0]
+        rms_cap = q_fit(fine_series(src_, a0_, b0_, 0, F8, f0_), F8)["rms_ns"]; rms_old = q_fit(fine_series(src_, a0_, b0_, 0, F8, f0_, fr_max=None), F8)["rms_ns"]
+        src_.close(); assert rms_cap < 5.0 and rms_old > ANCHOR_RMS_MAX_NS, (rms_cap, rms_old)
+        #  c. a lost transfer (32,768 samples, a whole number of cells at this rate: the anchors cannot see it) is REFUSED BY NAME,
+        #     never located with the Airspy's 8192; the position guard sees it too, at the anchor after it
+        u_l, _, _, _ = _u8("u8loss", drop_at=(s_ok["segments"][1]["start"] + 1000, 32768))
+        assert u_l["verdict"] == "FAIL" and any("UNMEASURED" in w for w in u_l["why"]) and "retune_loss" not in u_l, u_l["why"]
+        assert any(w.startswith("Q2: the chosen PPS edge sits") for w in u_l["why"]), u_l["why"]
+        #  d. a SYMMETRIC PPS (the two edges fold equal) PASSES on a host whose edge separation is stated, with Q0 on the whole-second
+        #     edge and Q2 on the half: test 3 counts 2.5 s and t_of keeps the truth; the same capture from an UNLISTED host is refused
+        u_s, s_s, tr_s, _ = _u8("u8sym", pps_sym=True, pps_amps={0: (2.6, 2.0), 2: (2.0, 2.6)}); e_s = _terr(u_s, s_s, tr_s)
+        assert u_s["verdict"] == "PASS" and [q_["second"]["edge"] for q_ in u_s["q"]] == ["whole", "half"], (u_s["why"], [q_.get("second") for q_ in u_s["q"]])
+        assert u_s["tests"]["3_pps_vs_comb"]["pairs"][0]["seconds"] == 2.5 and max(abs(e) for e in e_s) < 10.0, (u_s["tests"]["3_pps_vs_comb"], e_s)
+        assert all(q_["pps"]["partner"]["excused"] and abs(q_["pps"]["partner"]["offset_s"] - 0.5) < 1e-4 for q_ in u_s["q"]), [q_["pps"] for q_ in u_s["q"]]
+        u_s2, _, _, _ = _u8("u8sym_unlisted", host="LonSky", pps_sym=True)
+        assert u_s2["verdict"] == "FAIL" and any("PPS slot margin" in w for w in u_s2["why"]), u_s2["why"]
+        #  e. a LATE STRUCTURE (31.5 ms after every whole second, 2,016 cells exactly, stronger than the PPS) wins every anchor's fold: test
+        #     3 PASSES and the cell is right, so ONLY the position guard stands between it and marks 31.5 ms off; it must be the sole refusal
+        u_t, _, _, _ = _u8("u8late", pps_late=(0.0315, 5.0))
+        assert u_t["tests"]["3_pps_vs_comb"]["pass"] and u_t["verdict"] == "FAIL" and u_t["why"] and all("the chosen PPS edge sits +3" in w for w in u_t["why"]), u_t["why"]
+        #  f. the sidecar's sample_type is required, and must match the file's dtype
+        bad_ = dict(s_ok); bad_.pop("sample_type")
+        try: sample_format(bad_); raise AssertionError("a sidecar with no sample_type was read")
+        except ValueError: pass
+        try: solve(mm_ok, dict(s_ok, sample_type="INT16_IQ")); raise AssertionError("a u8 capture was solved as int16")
+        except ValueError: pass
+        u8_note = (f"; u8 (one-stream RTL, 2.048 MS/s): PASS to {max(abs(e) for e in e_ok):.1f} ns, anchor {rms_cap:.2f} ns capped against {rms_old:.0f} ns "
+                   f"with aliased harmonics, a lost 32,768-sample transfer refused by name; a symmetric PPS PASSES on either edge (test 3 2.5 s, "
+                   f"t_of within {max(abs(e) for e in e_s):.1f} ns) and is refused from an unlisted host; a late structure winning every fold is "
+                   f"refused by the position guard alone ({u_t['q'][0]['second']['position_ms']:+.1f} ms); a missing or mismatched sample_type raises")
         side5 = dict(side, transport={"verdict": "FAIL", "why": ["libairspy dropped 65536"], "test1_counts": {"pass": False}, "test2_count_vs_phc": {"pass": True}})
         assert solve(mm, side5)["verdict"] == "FAIL"
     print(f"wms selftest OK -- clean stream PASS, t_of within {max(abs(e) for e in errs):.1f} ns of truth at three samples, comb proved "
           f"64k over rivals on every Q; comb-at-X picks the coherent family (the strongest power, an unrelated line set, has coherence "
           f"{pw['coh']:.2f}) and reads the injected band delay (-3.9 ns) as {d_sim:+.1f} ns (tol {tol:.1f}); a 1,000-sample loss FAILS test 3 "
           f"({g3['gap_samples']:+.0f} samples, not a quantum, remainder printed); 8192-sample retune losses at retune 1, at retune 2 and 2 x at retune 1 are LOCATED by comb-at-X and corrected (PASS, t_of within 10 ns) peak RSS {mem_mb:.0f} MB on a 10 MS/s Q 5 s / X 13 s / Q 5 s capture (MadHat's plan) solved in a child (bound {MEM_MAX_MB}, VmHWM); with the logged test-2 steps resolved against them (a step inside the Q bracket is explained, its floor-shift residual recorded and flagged at half a quantum; a step at a retune outside the Q bracket is FATAL; a step with NO loss and test 3 passing inside the bracket is the floor moving, explained); with no comb at X the loss is refused as not locatable (two Q, and three Q: test 4 checks the total and cannot assign); a 6-sample slip FAILS test 4 ({t4['closure_ns']:+.0f} ns; clean closure {c4:+.1f} ns); "
-          "a transport FAIL is a FAIL; " + raster_note)
+          "a transport FAIL is a FAIL; " + raster_note + u8_note)
 
 
 def main():
