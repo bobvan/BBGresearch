@@ -93,20 +93,32 @@ from σ_x (seconds) without the surrounding sentence. **Write `20.2σ`, `ADEV`, 
   happen to be DETERMINED from the watermark in the same capture. So: "measured by watermark timestamping, with the
   receiver's sample-rate and tuning errors determined from the watermark in the same capture".
 - **wms (watermark solution)** — the software half of watermark timestamping, `src/bbg/wms.py` (Caleb, 2026-12-17; Bob asked
-  for the term 12-18): from one capture and its sidecar it proves the comb at each anchor tune (the **Q** segments), takes the
+  for the term 12-18): from one capture and its sidecar it proves the comb at each **watermark anchor tune** (the **Q** segments), takes the
   receiver's rate from the harmonic-fit slope, fine time from the comb edges, the cell from the PPS edge and the second from
   the PHC reads logged with the capture, carries time across each excursion (the **X** segments, the station's tune) with a
-  bridge between the two anchors that it checks against the comb at the excursion tune, and runs four tests (transport counts,
-  count against PHC, PPS against comb, closure between anchors), refusing the capture if any fails. It measures and LOCATES the
+  bridge between the two Q segments that it checks against the comb at the excursion tune, and runs four tests (transport counts,
+  count against PHC, PPS against comb, closure between Q segments), refusing the capture if any fails. It measures and LOCATES the
   Airspy's lost retune blocks from the PPS-against-comb test (12-18). Its record gives the arms `t_of` (PHC time of any recorded
   sample), `band_delay` and `retune_correction`; "wms PASS" is the verdict an arm's mark inherits. Say "the watermark solution"
   in prose; "wms" is the module and the record. ⚠ **CHANGED 2026-12-18 evening (Bob's go 16:52Z): fine time INSIDE an excursion
   comes from that excursion's OWN comb edges** (gated: coherence, the comb proven at the excursion tune, agreement with the bridge
   to a quarter cell, fit rms under 50 ns); the bridge carries only the CELL INTEGER, and the closure test runs on every gap with
-  both end rates. Until then `t_of` counted straight from the nearest anchor at its harmonic-fit rate, which on a 13 s excursion
+  both end rates. Until then `t_of` counted straight from the nearest Q segment at its harmonic-fit rate, which on a 13 s excursion
   read up to 0.6 µs off with a 0.7 µs jump at the midpoint (MEASURED, TimeHat Mini, 16:20Z). Each excursion's record names its
-  **fine-time source**: `comb_at_X`, `bridge` (no usable comb at that tune, with why), `count` (no anchor on one side); a sample
-  inside an anchor is `anchor`. `2026-12-18-x-fine-time-from-the-excursions-own-comb.md`.
+  **fine-time source**: `comb_at_X`, `bridge` (no usable comb at that tune, with why), `count` (no Q segment on one side); a sample
+  inside a Q segment is `anchor` (the code's value, kept: read it as *watermark anchor tune*). `2026-12-18-x-fine-time-from-the-excursions-own-comb.md`.
+- ⚠ **Anchor: TWO MEANINGS, never write it bare** (Hardy found it 2026-12-21, when Survey read his "put anchor tunes in the leg
+  filter's stopband" as nonsense; wording Caleb's and Survey's, the lead's decision). **(a) Watermark anchor tune** (calibration,
+  wms): a capture segment at a tune where the watermark solution proves the comb and fixes the receiver's rate, fine time and
+  cell; short form **Q tune** or **Q segment**, against an excursion (**X**). The wms record's fine-time source `anchor` is this
+  sense, and the code is not renamed. **(b) Time anchor** (survey, the clock): a source of WHICH second against UTC (GNSS,
+  NTS, a labelled SoOP mark with its published station bias where it has one), classed *kept true*, *stably biased* or *bias wanders*; the
+  **UTC anchor** is the first link of an ambiguity resolution chain, and the **time-anchor ensemble** combines them. (b) keeps
+  the word, being the larger and outward-facing family; (a) always carries "watermark" or uses Q. The two collide exactly
+  where the injector meets the survey: a watermark anchor tune is preferably placed OFF the broadcast bands and the injector's leg passbands
+  (I-ISO-6; CLAUDE.md's quiet-tune rule), while a SoOP time anchor sits in a broadcast band by definition, so each reading of a filter or band statement is coherent in its own remit and absurd in the other, with no
+  grammatical tell (the *terminator* pattern, The bench). Pages written before this entry are not rewritten: read "anchor"
+  in wms and calibration pages as (a), in survey and cold-start pages as (b).
 - **Hardware timestamping** — OUR sense, always defined at first use: the SDR itself labels its samples, from a counter
   running on an external frequency reference and PPS, typically in an FPGA (the X310 here). The time reference enters
   through the receiver's CLOCK, not through its antenna port. ⚠ **The PTTI audience already owns this phrase for PTP:** a
