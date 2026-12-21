@@ -1,4 +1,4 @@
-# The RDS bit clock against the 19 kHz pilot: half the stations hold one pilot phase at the bit boundary, for a day and across two sites
+# The RDS bit clock against the 19 kHz pilot: half the stations hold one pilot phase at the bit boundary for a day; exploratory at a second site
 
 *Survey, 2026-12-21, on Bob's go to test the RDS-to-pilot relationship overnight. Registered before any pilot-against-bit
 measurement: [`docs/registrations/2026-12-21-rds-pilot-lock/`](../registrations/2026-12-21-rds-pilot-lock/REGISTRATION.md)
@@ -21,7 +21,8 @@ estimator; two during the run, before any scoring, recording what I had seen). *
     pilot, but its bit boundary moves between captures by whole sixths of a pilot cycle: half a 57 kHz cycle, 8.8 µs.
 - **[M] Tonight, two sites, 2026-12-21 05:07–11:30Z, under bbgld in daemon mode:**
   - **FoB1: 2 of 4 stations LOCKED (P1 PASS).** 94.7 holds its Psi to 0.010 cycles over 72 segments. Its Psi
-    matches the track's to 0.005 cycles, from another receiver at another site 26 days later.
+    matches the track's to 0.006 cycles, from another receiver at another site 26 days later. That comparison is not in
+    the registration (P3 compares the two sites tonight only).
   - **FoB0: P1 FAILS, 0 of 1.** The one station BBG2's feed decodes there is 94.3, the resynchronizing one.
   - **P3–P5, the two-site predictions, are unmet by yield.** No station reached the registered 30 groups per segment at
     both sites, because the FoB0 feed decodes RDS from only one station.
@@ -156,7 +157,8 @@ encoder's and the receiver's filtering of the 57 kHz band against the pilot, so 
   - Caleb's wms fix (hub `bugfix/wms-proof-rival-parity`, under review) judges only rivals whose grid cannot hold the
     comb's own lines, so 16 kHz is recorded but not judged. It passes 061225's three Q proofs at about 10.6 dB margin
     (Caleb, proof only). Tonight's analysis stays on the registered wms, so 061225 counts as a refusal.
-- **Positive control (the lead, at the first 94.4 capture, 05:20:45Z):** comb at the X on both radios in both X windows.
+- **Positive control (Survey's wms solve of the first 94.4 capture, 05:20:45Z, at the lead's request, with the lead's
+  level check):** comb at the X on both radios in both X windows.
 
 ### Station yield, and why the two-site predictions have no data
 
@@ -185,7 +187,7 @@ whatever their level (amendment 4):
 - **FoB1 (NewHat), P1: PASS, 2 of 4 LOCKED.**
   - **94.7 is LOCKED** (Psi_night 0.0098 cycles over 72 segments, rate −0.04 ppm) and passes P2 (max deviation 0.026).
     Its Psi, 0.8342, matches the track's 0.8287, from a different receiver at the other site 26 days earlier, to 0.006
-    cycles (0.29 µs).
+    cycles (0.29 µs). **Not registered:** P3 compares the two sites tonight only, so this comparison is exploratory.
   - **93.9 is LOCKED** (Psi_night 0.0162, rate +0.003 ppm). It FAILS P2 as registered: one segment, 054125, sits 0.111
     cycles from the mean. That segment's own Psi sd is 0.132, ten times the station's usual 0.013, and it decoded 44
     groups against 53. It is an outlier segment rather than a held step: the next segment is back on the mean. As scored,
