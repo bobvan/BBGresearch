@@ -88,8 +88,11 @@ rates take which branch. Upstream, verbatim (`igb_ptp_feature_enable_i210`, case
 		}
 ```
 
-`ns` is the **half-period**, the same quantity FREQOUT holds (the catch-up section below already uses it). DERIVED:
-the hosts' igb build was not read, only upstream master; the Raspberry Pi kernels carry upstream igb.
+`ns` is the **half-period**, the same quantity FREQOUT holds (the catch-up section below already uses it). DERIVED,
+and narrowed to the hosts' kernel branch: MadHat runs 6.18.39+rpt-rpi-2712 and NewHat 6.18.50+rpt-rpi-2712, and
+raspberrypi/linux `rpi-6.18.y` (fetched by the lead 2026-12-21 01:10Z) has the same lines in
+`igb_ptp_feature_enable_i210` (`ns = ns >> 1;` then the 70 ms / 125 / 250 / 500 ms test), and `igc_ptp.c` the same.
+The BUILT modules were not read (no `modinfo` on either host), so it stays derived until the hardware test.
 
 | | `use_freq = 1` — **FREQOUT** | `use_freq = 0` — **Target Time** |
 |---|---|---|

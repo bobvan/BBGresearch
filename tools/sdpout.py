@@ -29,7 +29,8 @@ WHAT IT REFUSES, AND WHY EACH ONE EXISTS
      to FREQOUT, which walks a past target to the present at one HALF period per 8 ns SYSTIM
      tick (29 s at 1 Hz, 57 s at 2 Hz, 5.3 DAYS at 32 kHz), and everything else (0.5 Hz, for
      one) to Target Time, where a past target NEVER fires.
-     CORRECTED 2026-12-21 (Caleb), DERIVED from upstream igb_ptp.c, not yet measured: this
+     CORRECTED 2026-12-21 (Caleb), DERIVED from igb_ptp.c (upstream master and raspberrypi
+     rpi-6.18.y, the hosts' kernel branch; built modules not read), not yet measured: this
      said "periods" and put 1 Hz on Target Time.  The driver halves the period before the test
      (`ns = ns >> 1`), so 1 Hz (half 500 ms) and 10 Hz (half 50 ms) are FREQOUT.  The refusal is
      unchanged; it never depended on the branch.  docs/reference/perout-on-the-i210.md.
