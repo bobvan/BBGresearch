@@ -478,8 +478,23 @@ Floor = masked band median in the run's dB(P) units (gain recorded; comparable o
       03:40:58Z servo step, nor the 15–30 s in NONE is seen.
     - The waveform is open. What is measured is a 1.5625 MHz line family with a strong 62.5 MHz member, not the plain
       ~62.5 MHz square the [A] candidate above described.
-    - That it came from SDP1, through the injector, is the candidate's mechanism, not tested here [D].
-  - **So nothing from 03:36:27 to 03:43:04Z is a control,** beyond the narrow fact that the 32 kHz grid was empty. The
+      - 500, 750 and 875 MHz are EVEN multiples of 62.5 MHz (8, 12, 14), and a square toggling once per 8 ns tick has
+        only odd harmonics. So the toggling was not once per tick (Caleb).
+      - Hardy's alternative [A]: odd multiples of 12.5 MHz (62.5 ± k × 25) and multiples of 125 MHz would be the 62.5 MHz
+        square mixed with the i210's 25 MHz reference, plus its SYSTIM clock leaking. Only 8 of the 17 fall in those two
+        families; the other 9 (e.g. 117.1875, 506.25, 554.6875 MHz) need the 1.5625 MHz grid.
+      - run5 recorded no `adj`. If the PHC was free-running, its tick and its 25 MHz reference carry one crystal error,
+        so the −24 ppm cannot separate a toggle-pattern line from a reference-domain product (Hardy). A burst at a
+        nonzero `adj` would.
+    - **The source [D]: SDP1, by elimination on the catch-up model** (Caleb). After a forward step Δ a FREQOUT output is
+      silent at its own frequency for about Δ × 8 ns ÷ half-period. For Δ = +1,138,076 s that is ~18 ms for SDP0 and
+      ~583 s for SDP1, so by 03:38:07Z only SDP1's catch-up could still be running.
+      - On that model it would have lasted to ~03:46Z, so it was cut short, which fits epoch A being clean at 03:42:08Z.
+      - Caleb's log points to the release rather than the re-arm [A]: TIM-TM2's count went 52261 at 03:41:35Z, pins
+        already in NONE, to 52263 at 03:42:01Z, with no jump.
+      - The PATH, through the injector or radiated, is not tested here [A].
+  - **So nothing from 03:36:27 to 03:43:04Z is a control,** beyond the narrow fact that the 32 kHz grid was empty until
+    the 03:41:50Z re-arm. The
     "what survives at most" line above does not survive. The test was the one named above: a line confirms the burst.
 
 ## 6 · What broke, and what it cost
