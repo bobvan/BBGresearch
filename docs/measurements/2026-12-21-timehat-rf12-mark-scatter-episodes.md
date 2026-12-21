@@ -73,7 +73,8 @@ early: immaterial at this width.
 
 1. **Reception.** The bootstrap count does not move between the states, and q only by 11 % (above) [M].
 2. **A lab PPS edge near a TT0 toggle alone** (the PHC's target-time PPS and a lab PPS edge served together by the
-   time-sync interrupt). It fits 01:35–06:55 and 15:40–15:50 and fails twice:
+   time-sync interrupt). It fits 01:35–06:55 and 15:40–15:50 and fails twice (and a third time the other way, E near
+   zero with usual marks on 12-20 19:00–19:20: see *Added ~21:30Z* below):
    - 12-21 00:45–01:30, with E at +79 ms and −74 µs [M].
    - every episode of 12-19 (and the single capture of 12-18 23:50). The truth log runs from 12-17 23:22Z; in 10-min
      windows (the lead's reading) E was +447.7 ms at 12-18 23:50, +446.5 to +445.4 ms over 12-19 02:30–04:35, and
@@ -101,6 +102,33 @@ On stock igb its PPS is a FREQOUT with TT0 masked, so it never services a target
 therefore shows only that an output PPS edge next to an EXTTS input edge does not do this on an i210. It does not test
 coincident TT0 and EXTTS service on the i226. Its receiver, its segment length and its antennas differ too.
 
+## Added 2026-12-21 ~21:30Z: the watermark at the X tune is the same in both states, so the scatter is in the bootstraps
+
+*Source: TimeHat's watermark-solution records (`*.wms.json`) for 12-19 to 12-21, 743 captures, kept on its SD spool,
+copied read-only and joined to the RF12 arm records by capture id; E per capture from the truth log at the mark's PHC
+time. Episode = bootstrap-fit residual over 80 ns; usual = under 45 ns.*
+
+1. **The comb at 207 MHz reads the same in both states** [M]: 96 episode captures against 286 usual, median comb
+   fine-time fit rms 6.38 against 6.49 ns per 20 ms block (p90 7.27 against 7.17), fitted curve peak to peak 8.7 against
+   8.0 ns, strongest comb family 20.2 against 20.9 dB. Every mark is read against this sample-time map, and an error in
+   it of 125 ns rms at the bootstraps' 246 ms spacing would show in the 20 ms comb blocks. So the map differs between
+   the states by about 1 ns at most [D]. **The extra scatter is in the bootstrap arrivals as the arm estimates them**: in
+   the RF12 signal as received, or in the arm's detection of it [D]. That removes two candidates under *Not
+   established* below.
+2. **E near zero is not sufficient** [M]. On 12-20 19:00–19:20 (L1 off, the same patched driver as 15:40–15:50) E was
+   +1.8, −0.3, −0.2, +1.0 and +2.0 µs and the marks were usual: residuals 25, 23, 29, 58 and 28 ns. On 12-21 15:40–15:50
+   (L1 off) E was −1.5, −0.5 and −1.9 µs and the marks were in an episode. So neither E nor E with L1 decides the state.
+3. **The PHC's frequency does not matter** [M]. On 12-20 02:40–06:10 the steering ran the PHC up to 18.8 ppm off (RF12's
+   frame rate against it), and the marks were usual throughout (20–28 ns).
+4. **The states last hours** [M]. 12-21 00:45–06:55 is one episode while E went from +79 ms through −47 µs and zero to
+   −6.9 µs.
+
+**Revised reading** [D]: the cause is in the RF12 signal at TimeHat's antenna or in the arm's bootstrap detection, not
+in the PHC, the driver or the watermark. One candidate [A]: a second arrival of the signal, a reflection or another
+emitter, close to the direct one in strength at the roof dipole, so that the detector's pick moves between the two from
+one bootstrap to the next. A residual of 125 ns rms needs the two to be at least 250 ns (about 75 m of path) apart.
+MadHat's directional DB8e would reject such an arrival; evening propagation could set when the two are close in strength.
+
 ## What it costs, bounded
 
 - **Run 3b (12-21 01:05–05:05Z) lies wholly inside the 12-21 episode** [M], so its RF12 marks carried mark sd about
@@ -115,18 +143,27 @@ coincident TT0 and EXTTS service on the i226. Its receiver, its segment length a
 ## Not established
 
 - The cause. The candidates still standing:
-  - something on TimeHat's receiver side: the Mini's sample clock moving within a segment, which the watermark
+  - ~~something on TimeHat's receiver side: the Mini's sample clock moving within a segment, which the watermark
     solution models as one rate per segment [A];
-  - a disturbance in the watermark itself at the X tunes [A];
-  - a combination of the 12-21 states (L1 on, E near zero) with an unnamed cause on 12-19.
+  - a disturbance in the watermark itself at the X tunes [A];~~ both RULED OUT 2026-12-21 ~21:30Z: the comb's own
+    fine-time fit inside the RF12 segment is the same in both states (*Added ~21:30Z*, item 1);
+  - ~~a combination of the 12-21 states (L1 on, E near zero) with an unnamed cause on 12-19~~ (E near zero with L1 off
+    gave usual marks on 12-20, item 2);
+  - the RF12 signal at TimeHat's antenna (a second arrival) or the arm's bootstrap detection [A], added 2026-12-21.
 - Whether it ever occurs on MadHat's R2 at a longer segment, or on another Mini.
 
-## A bounded test, for after the driver test and only with Bob's go
+## A bounded test
 
-The lead's proposal: RF12 marks on the fixed driver with E held near 0, then near −50 µs. Record ASPM L1's state, and
-log the X-segment comb's own fine-time fit residuals beside each mark.
-- If the episodes follow E there, the 12-19 episode needs its own explanation.
-- If they follow neither, the receiver-side candidate is next: a Q-X-Q capture with a second X segment of comb only.
+~~For after the driver test and only with Bob's go. The lead's proposal: RF12 marks on the fixed driver with E held near
+0, then near −50 µs. Record ASPM L1's state, and log the X-segment comb's own fine-time fit residuals beside each mark.~~
+~~If the episodes follow E there, the 12-19 episode needs its own explanation. If they follow neither, the receiver-side
+candidate is next: a Q-X-Q capture with a second X segment of comb only.~~ ⚠ **SUPERSEDED 2026-12-21 ~21:30Z** by the
+records: the comb's fit residuals were already kept and show no difference, and E near zero has occurred without an
+episode, so holding E would not discriminate and needs no change to TimeHat's steering. **The next test** reads the
+bootstraps themselves: have the ATSC 3.0 arm record each bootstrap's residual and correlation quality beside its fit (about
+40 pairs of numbers per capture), or keep one episode capture's RF12 segment raw. Two-valued residuals with a fixed
+separation would mean two arrivals; a spread would point to the detector. Either is a code or retention change, so it goes
+by review, and nothing on the bench changes.
 
 ## Evidence
 
