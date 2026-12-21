@@ -37,9 +37,11 @@ Everything else in this document follows from that.
 > `TSIM 0x00000022` leaves **TT0 and TT1 masked**. All four predictions of the FREQOUT reading held (written beside the
 > result before the read), and the Target Time reading fails on every discriminator. The register read decides the
 > branch directly, so the `--start-in-past` test is not needed. **Scope:** one host and one kernel; NewHat
-> (6.18.50, same source lines) and every other rate, 10 Hz included, are still DERIVED; TimeHat's PATCHED igc, which
-> runs 1 Hz in Target Time by design, was not read. Also read: SDP2 routed to AUX0 with EN_TS0 and TSIM.AUTT0 set
-> (bbgld's EXTINT), SYS_WRAP masked, TXTS unmasked.
+> (6.18.50, same source lines) and every other rate, 10 Hz included, are still DERIVED. Also read: SDP2 routed to AUX0
+> with EN_TS0 and TSIM.AUTT0 set (bbgld's EXTINT), SYS_WRAP masked, TXTS unmasked. TimeHat's PATCHED igc (i226,
+> 6.18.50) was read separately at 05:16:35Z (Hardy, same tool): `TSSDP 0x0003811d` puts SDP0 on **TargetTime0** and the
+> comb on FreqClock1 (SDP3), `TSAUXC 0x000001a1` has EN_TT0 set, `TSIM 0x0000002a` unmasks TT0: its 1 Hz is Target Time,
+> as that patch intends, and so depends on the time-sync interrupt where stock igb's does not.
 
 ## Conditions
 
@@ -122,13 +124,17 @@ The BUILT modules were not read (no `modinfo` on either host), so it stays deriv
 | 10 Hz | 100 ms | ~~no match~~ **half 50 ms, ≤ 70 ms** | ~~Target Time~~ **FREQOUT** | ~~**never**~~ **286 s** | ~~**null**~~ **ended at ~250–282 s: undecided** |
 | 2 Hz | 500 ms | exact (half 250 ms, exact) | FREQOUT | 57.3 s | ">30 s" |
 | **4 Hz** | 250 ms | exact (half 125 ms, exact) | FREQOUT | **114.5 s** | **118.1 s (+3.1%)** |
-| 32 kHz | 31.25 µs | ≤ 70 ms | FREQOUT | 5.3 days | never observed |
+| 32 kHz | 31.25 µs | ≤ 70 ms | FREQOUT | ~~5.3 days~~ **10.6 days** | never observed |
 
 ⚠ **CORRECTED 2026-12-21 (Caleb), DERIVED:** the "branch" column tested the full period. On the half-period, the 1 Hz
 and 10 Hz rows move to FREQOUT; struck values kept above. Their predictions use this page's own formula at the
 2026-09-14 PHC seconds (the 2 Hz and 4 Hz rows' basis). 0.5 Hz stays Target Time (half-period 1 s matches nothing), so
 its null still stands and is now the ONLY measured Target Time result here. 2 Hz, 4 Hz and 32 kHz were on FREQOUT
 under either reading, so their rows and the +3.1 % fit are unaffected.
+
+⚠ **CORRECTED 2026-12-21 (Caleb), arithmetic:** the 32 kHz prediction read 5.3 days, which is this page's formula with
+the FULL period, the 2× error the catch-up section below records as fixed. With the half-period (15.625 µs) at the same
+PHC seconds as the 1, 2 and 4 Hz rows it is 10.6 days; the same correction is made under *Side-by-side*.
 
 ### The catch-up rate, on the FREQOUT path
 
@@ -187,7 +193,7 @@ a 32 kHz comb has 64 kHz line spacing and the ambiguity is the *half* period.
 | `n_per_out` / `n_ext_ts` / `n_pins` | 2 / 2 / 4 | identical |
 | `adj_phase` | supported | **0 — not supported** |
 | `PTP_PEROUT_DUTY_CYCLE` | supported | **`EOPNOTSUPP`** |
-| unaligned arming (`start = 0`) | starts promptly | **walks the gap; 5.3 days at 32 kHz** |
+| unaligned arming (`start = 0`) | starts promptly | **walks the gap; ~~5.3~~ 10.6 days at 32 kHz** (corrected 2026-12-21: half-period) |
 | EXTTS single-edge | needs a patch | native |
 | external flash | required | none (iNVM flashless) |
 

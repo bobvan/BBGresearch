@@ -27,7 +27,7 @@ WHAT IT REFUSES, AND WHY EACH ONE EXISTS
      prints the predicted delay first.  On the i210 an unaligned PEROUT does not fail -- it
      starts LATE, or never.  igb_ptp.c routes HALF-periods <= 70 ms or exactly 125/250/500 ms
      to FREQOUT, which walks a past target to the present at one HALF period per 8 ns SYSTIM
-     tick (29 s at 1 Hz, 57 s at 2 Hz, 5.3 DAYS at 32 kHz), and everything else (0.5 Hz, for
+     tick (29 s at 1 Hz, 57 s at 2 Hz, 10.6 DAYS at 32 kHz; was '5.3', the full-period figure, corrected 2026-12-21), and everything else (0.5 Hz, for
      one) to Target Time, where a past target NEVER fires.
      CORRECTED 2026-12-21 (Caleb), DERIVED from igb_ptp.c (upstream master and raspberrypi
      rpi-6.18.y, the hosts' kernel branch; built modules not read), not yet measured: this
