@@ -133,8 +133,9 @@ encoder's and the receiver's filtering of the 57 kHz band against the pilot, so 
   - the first X window, 90.8 MHz, became 94.4 MHz at 05:16Z (first capture 05:20:45Z). MadHat's comb at 90.8 rode the bridge (coherence 0.46)
     and failed one capture's closure, and no station decoded at both sites;
   - MadHat's 101.4 X ran at 22.9 dB from 05:16Z (linear: stations and floor moved together);
-  - MadHat's 94.4 X ran at 22.9 dB for two captures and compressed (floor up 7.8 dB, stations flat; Caleb's gain-step
-    test). Those two are excluded from every comparison that depends on level or coherence.
+  - MadHat's 94.4 X ran at 22.9 dB for two captures and compressed [D]: in the lead's levels the floor rose 7.8 dB for
+    10.4 dB of gain while the stations did not follow (Caleb's reading). Those two are excluded from every comparison
+    that depends on level or coherence.
 
 ### The watermark control
 
@@ -145,19 +146,26 @@ encoder's and the receiver's filtering of the 57 kHz band against the pilot, so 
   - **051025:** test 4's closure, −162 ns against 50 ns, with the 90.8 X on the bridge.
   - **061225:** the Q segments' comb proof.
 - **The 061225 refusal is a margin, not a fault [M].**
-  - The RF comb in 061225 is identical to its neighbors: odd lines +53 dB, evens +40.5 dB over the median, nothing at 16 kHz.
-  - The proof requires the 64 kHz grid to beat the 16 kHz rival by more than 3 dB. Over the night MadHat cleared that by a
-    median +3.9 dB and a minimum +0.03 dB (102 proofs); NewHat cleared it by +24.9 and +20.6.
-  - Two things make it marginal (Caleb, [M] from the kept raw):
-    - MadHat's strong even harmonics at 30 MHz, −12.5 dB against −33 dB on NewHat, cap the 64 kHz score near 11.7 dB.
-      That would be δ ≈ 2.5 ns [D], comb or path not yet separated. Only about 1 dB of it follows SDP0's state. It is not
-      the PEROUT sideband ladder and not the tuner's image.
+  - The RF comb in 061225 matches its neighbor 061735 to 0.5 dB [M]: odd lines +53 dB and evens +40.5 dB over the band
+    median, with no line at the half-order positions.
+  - The proof requires the 64 kHz grid to beat the 16 kHz rival by more than 3 dB. Over the passing captures MadHat
+    cleared that by a median +3.8 dB, 10th percentile +2.9 and minimum +0.03 (219 Q proofs in 73 captures); 061225's three
+    fell 0.8–1.5 dB short. NewHat cleared it by a median +24.8 and minimum +21.9 (222 proofs).
+  - Two things make it marginal:
+    - MadHat's strong even harmonics at 30 MHz cap the 64 kHz score near 11.7 dB. They are −12.5 dB against the odds, where
+      NewHat's are −33 dB (one capture, 05:51:45Z; Caleb). That would be δ ≈ 2.5 ns [D], comb or path not yet separated.
+    - What Caleb ruled out [M]:
+      - only about 1 dB of the split follows SDP0's state;
+      - the evens stand 11 dB above their neighbors on the PEROUT sideband lattice and sit within ±3.4 Hz of the exact
+        even positions, so they are neither the sideband ladder nor the tuner's image.
+      - Truncation at that adj predicts −35 dB, and an image would sit ~4 kHz off [D].
     - For about 26 minutes, 06:07–06:33Z, the 16 kHz rival rose from its night median of 4.65 dB, with the line levels
-      unchanged to 0.2 dB (origin open). It peaked at 9.6–10.1 dB in 061225 and decayed through 7.1–7.7 dB by 063305.
+      inside the other captures' range, to about 1 dB (Caleb; origin open). It peaked at 9.6–10.1 dB in 061225 and decayed through 7.1–7.7 dB by 063305.
       061225 fell short. The five captures around it cleared by only 0.03–1.06 dB [M, registered solves].
-  - Caleb's wms fix (hub `bugfix/wms-proof-rival-parity`, under review) judges only rivals whose grid cannot hold the
-    comb's own lines, so 16 kHz is recorded but not judged. It passes 061225's three Q proofs at about 10.6 dB margin
-    (Caleb, proof only). Tonight's analysis stays on the registered wms, so 061225 counts as a refusal.
+  - Caleb's wms fix (hub `bugfix/wms-proof-rival-parity`, under review) judges only rival grids that could light the
+    64 kHz grid's lines while leaving its midpoints dark (64k/g odd: 12.8 kHz), or multiples of 64 kHz. A 16 kHz grid
+    lights the midpoints too, so it cannot pass for the comb, and it is recorded but not judged. Under it 061225's three
+    Q proofs pass with the 64 kHz score 10.6–10.8 dB over the 12.8 kHz rival (Caleb, proof only). Tonight's analysis stays on the registered wms, so 061225 counts as a refusal.
 - **Positive control (Survey's wms solve of the first 94.4 capture, 05:20:45Z, at the lead's request, with the lead's
   level check):** comb at the X on both radios in both X windows.
 
