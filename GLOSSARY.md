@@ -112,7 +112,7 @@ from σ_x (seconds) without the surrounding sentence. **Write `20.2σ`, `ADEV`, 
   wms): a capture segment at a tune where the watermark solution proves the comb and fixes the receiver's rate, fine time and
   cell; short form **Q tune** or **Q segment**, against an excursion (**X**). The wms record's fine-time source `anchor` is this
   sense, and the code is not renamed. **(b) Time anchor** (survey, the clock): a source of WHICH second against UTC (GNSS,
-  NTS, a labelled SoOP mark with its published station bias), classed *kept true*, *stably biased* or *bias wanders*; the
+  NTS, a labelled SoOP mark with its published station bias where it has one), classed *kept true*, *stably biased* or *bias wanders*; the
   **UTC anchor** is the first link of an ambiguity resolution chain, and the **time-anchor ensemble** combines them. (b) keeps
   the word, being the larger and outward-facing family; (a) always carries "watermark" or uses Q. The two collide exactly
   where the injector meets the survey: a watermark anchor tune is chosen OFF the broadcast bands, a SoOP time anchor sits in
