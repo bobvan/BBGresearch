@@ -154,6 +154,17 @@ encoder's and the receiver's filtering of the 57 kHz band against the pilot, so 
   - Two things make it marginal:
     - MadHat's strong even harmonics at 30 MHz cap the 64 kHz score near 11.7 dB. They are −12.5 dB against the odds, where
       NewHat's are −33 dB (one capture, 05:51:45Z; Caleb). That would be δ ≈ 2.5 ns [D], comb or path not yet separated.
+      ⚠ ADDED 2026-12-21 (Survey [M]; reading Caleb's [D]): **part of it is the LOAD on the comb drivers, and it depends on
+      another receiver's state.** On the afternoon of 12-21 (after the VHF/UHF diplexer went on MadHat's antenna port at
+      14:15:40–14:20:15Z), BBG2's comb at 30.048 MHz, at gain 19.7 and in absolute dBFS at 31.25 Hz bins, read:
+      - with the Airspy R2 idle (23 Q segments): odds −51.4 to −51.7 dBFS, evens −62.8 to −64.9 (about −11 to −13 dB, as tonight);
+      - with the R2 streaming (4 Q segments, two Wilkinsons away): odds −44.4 to −44.9, evens −65.7 to −67.8 (about −21 to −23 dB).
+      Odd and even lines 32 kHz apart moving in opposite directions rule out a linear change downstream of the injection
+      [D, Caleb]. The cheapest fit is the R2's front-end impedance changing the load at the SDP0 stage, which makes the even
+      family [A]. The R2's bias-T stays off [M, code, Caleb]. So part of MadHat's −12.5 dB is "path" in the load sense, not
+      yet separated from the PEROUT edge. The R2 was idle all night (its cold start was frozen from about 05:10Z), so tonight's
+      figures are the R2-idle state. Timing bound [D, Caleb]: δ ≈ 2.5 → 0.8 ns between the two states moves odd-harmonic fine
+      time by about 0.85 ns at most. Segment table: `NOTES/madhat-diplexer-20261221/` (private).
     - What Caleb ruled out [M]:
       - only about 1 dB of the split follows SDP0's state;
       - the evens stand 11 dB above their neighbors on the PEROUT sideband lattice and sit within ±3.4 Hz of the exact
@@ -162,6 +173,7 @@ encoder's and the receiver's filtering of the 57 kHz band against the pilot, so 
     - For about 26 minutes, 06:07–06:33Z, the 16 kHz rival rose from its night median of 4.65 dB, with the line levels
       inside the other captures' range, to about 1 dB (Caleb; origin open). It peaked at 9.6–10.1 dB in 061225 and decayed through 7.1–7.7 dB by 063305.
       061225 fell short. The five captures around it cleared by only 0.03–1.06 dB [M, registered solves].
+      The R2 was idle through the episode (cold start frozen; Caleb, 2026-12-21), so the R2-state dependence added above does not explain it.
   - Caleb's wms fix (merged to main on 2026-12-21, not yet deployed on the hosts) judges only rival grids that could light the
     64 kHz grid's lines while leaving its midpoints dark (64k/g odd: 12.8 kHz), or multiples of 64 kHz. A 16 kHz grid
     lights the midpoints too, so it cannot pass for the comb, and it is recorded but not judged. Under it 061225's three
