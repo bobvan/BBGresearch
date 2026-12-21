@@ -12,7 +12,7 @@ record already rules out, so a later test starts from them.*
 | receiver | Airspy Mini `airspy-2E9C7DD7`, 6 MS/s | Airspy R2 `airspy-2E596AD7`, 10 MS/s |
 | capture | bbgld item `coldstart` every 300 s: Q 30.048 MHz / X-fm 105.5 / Q2 / **X-rf12 207 MHz, 10 s** (60 M samples) / Q3; gains 11/8/5, RF12 14/8/5 | the same plan every 600 s, **X-rf12 5 s** (50 M samples) |
 | arm | `bbgad@atsc3`, bootstrap marks of WBBM-TV RF12 (ATSC 3.0), timed by the watermark solution | the same |
-| antenna | site constants 4 from 2026-12-19 02:28Z: the roof horizontal VHF-high dipole alone on the tee's antenna port (the tap injector); 3 (dipole and indoor whip through a Wilkinson) 02:00–02:25Z; 1 (indoor whip) before | the DB8e through the CM-3424 until 2026-12-21 14:15:40Z, then the vertical VHF dipole through the diplexer |
+| antenna | site constants 4 from 2026-12-19 02:28Z: the roof horizontal VHF-high dipole alone on the tee's antenna port (the tap injector; Bob believes this is still the feed, 2026-12-21, and will check: not yet verified); 3 (dipole and indoor whip through a Wilkinson) 02:00–02:25Z; 1 (indoor whip) before | the DB8e through the CM-3424 until 2026-12-21 14:15:40Z, then the vertical VHF dipole through the diplexer |
 | PHC | i226, patched igc (ppsfix.2): the 1 Hz PPS on SDP0 is a target-time output re-armed from the time-sync interrupt; lab PPS by EXTTS on SDP1. No GNSS: free-running 12-18 to 12-20 02:24Z, steered by bbgld's REMOTE path after | i210, stock igb: the 1 Hz PPS is a FREQOUT with TT0 masked (Hardy's `tools/tsregs.py`, 2026-12-21 05:07Z); LOCKED on its own GNSS |
 | source | `/var/lib/bbgld/atsc3-marks.jsonl` and `.records.jsonl` | `/var/lib/bbgld/marks.jsonl` and `.records.jsonl` |
 
@@ -53,7 +53,11 @@ mark sd 2.3–3.0 ns. No episode.
 
 ## The time-sync coincidence E at the time (the lead's reading of TimeHat's truth log) [M]
 
-E = PHC − lab PPS, modulo the half second, in 5-min windows (truth file `truth-upto-20261221T165435Z.csv`):
+E is the lab PPS rising edge on the PHC's time scale, modulo 1 s, signed to ±0.5 s, in 5-min windows (truth file
+`truth-upto-20261221T165435Z.csv`). The PHC's target-time PPS toggles at x.000 and x.500, so the coincidence that matters
+is the distance of E, and of the lab PPS falling edge about 5 ms later, to the nearest half second. The windows were
+bucketed on the truth log's host-clock column (TimeHat REALTIME, about 8 s slow) less 37 s, so their edges sit about 45 s
+early: immaterial at this width.
 
 | window (UTC, 12-21) | E | marks |
 |---|---|---|
@@ -68,13 +72,14 @@ E = PHC − lab PPS, modulo the half second, in 5-min windows (truth file `truth
 ## What the record already rules out
 
 1. **Reception.** The bootstrap count does not move between the states, and q only by 11 % (above) [M].
-2. **E near zero alone** (the PHC's target-time PPS and the lab PPS edge served together by the time-sync interrupt). It
-   fits 01:35–06:55 and 15:40–15:50 and fails twice:
+2. **A lab PPS edge near a TT0 toggle alone** (the PHC's target-time PPS and a lab PPS edge served together by the
+   time-sync interrupt). It fits 01:35–06:55 and 15:40–15:50 and fails twice:
    - 12-21 00:45–01:30, with E at +79 ms and −74 µs [M].
-   - 12-19 02:30–04:35, the longest episode outside 12-21. The PHC was unsteered then, and RF12's frame rate against it
-     was +115 ppb (median; 104–142), against −10.7 ppb on MadHat's GNSS-locked PHC in the same window [M]. So the PHC ran
-     about 0.13 ppm off and E moved about 0.9 ms over those two hours [D]. E could have been within 7 µs of zero for
-     at most about two minutes of them [D].
+   - every episode of 12-19 (and the single capture of 12-18 23:50). The truth log runs from 12-17 23:22Z; in 10-min
+     windows (the lead's reading) E was +447.7 ms at 12-18 23:50, +446.5 to +445.4 ms over 12-19 02:30–04:35, and
+     +439.0 to +437.9 ms over 12-19 18:10–20:10 [M]. So the rising edge stayed 52–62 ms from the nearest TT0 toggle
+     (x.500) and the falling edge, about 5 ms later, 47–57 ms [M]. E's drift there, −80 µs per 10 min (−133 ppb), agrees
+     with RF12's frame rate against the unsteered PHC, +115 ppb (median; 104–142), less MadHat's −10.7 ppb [M].
 3. **ASPM L1 alone.** It was on for the whole 12-21 night, but off on 12-19 02:30–04:35 and on 12-21 15:40–15:50 [M].
 4. **Steering activity.** The 12-19 episode had no steering at all. On 12-21 the decisions of 15:20–15:35 slewed out
    about 25 µs in 15 min with usual marks, and those of 15:40–15:50 slewed about 7 µs during the episode (bbgld's decision
