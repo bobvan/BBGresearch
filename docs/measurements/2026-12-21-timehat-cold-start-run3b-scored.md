@@ -123,6 +123,7 @@ known offset, and the rows that disagree are printed. On the full slice it finds
 - Why ADJ_SETOFFSET lands µs beyond the ask, now in two runs.
 - What killed the time-sync interrupt in run 3.
 - The steering's performance with the rate applied at the step, and with a faster decision cadence.
+- ⚠ **Added 2026-12-21 (Caleb, on the lead's call): run 3b's RF12 marks lie wholly inside an episode of five times the usual within-capture scatter** (bootstrap-fit residual ~125 ns rms, mark sd ~20 ns, against 20–35 ns and 3.5–5 ns in runs 1 and 2), with reception unchanged and the cause not identified: `2026-12-21-timehat-rf12-mark-scatter-episodes.md`. It is small beside this run's decision error sd (63 ns) [D]; whether it contributes to the bias's change (−158 ns here against −348 and −328 ns in runs 1 and 2) is not established.
 
 ## Evidence
 
