@@ -452,6 +452,35 @@ Floor = masked band median in the run's dB(P) units (gain recorded; comparable o
      - **What survives at most:** "comb absent from its own grid, pins armed, PHC unstepped" for 03:36:27–03:40:58Z, conditional on that test.
   2. **The rate.** 17.832 was µs of phase per TM2 `count`, not per second. Per second the PHC was ~24 ppm slow: 24.4 µs/s from the edge walk 03:28→03:35Z, and 24.6 µs/s from PHC − REALTIME across 03:36:27→03:37:42Z. The ε_scale bullet below had already withdrawn 17.832 for the same reason the same day; this line had kept it.
   3. **The modes.** "Frequency-mode" and "target-time" were wrong for this driver. On stock igb the 1 Hz PPS is FREQOUT too (MEASURED 2026-12-21 from the i210's registers, `docs/reference/perout-on-the-i210.md`). The two pins differ in half-cycle, not mode: a FREQOUT output catches up a forward step Δ in about Δ × 8 ns ÷ half-cycle, so ~583 s for the comb and ~18 ms for the PPS here.
+  ⚠ **TESTED 2026-12-21 (Survey): the burst is CONFIRMED [M], and it is broadband.** Read in place from both dongles'
+  per-capture PSDs (1 kHz RBW, `psd_c*.npz` beside `scan.jsonl` in the run5 archive). No hardware was used.
+  - **One capture cycle fell inside the window, 03:38:07–03:40:15Z, 64 tunes per dongle.** The reference for each tune is
+    the maximum over 30 captures within ±1 h of the step, all outside 03:35:57–03:43:34Z.
+    - That cycle carries a new line at least 10 dB above the reference at 45 of 64 tunes on BBG0 and 47 of 64 on NESDR1,
+      across the whole plan, 0.3 MHz to 1975 MHz.
+  - **Direct sampling:**
+    - Both dongles show a line at 4.899 MHz (+36.9 dB on BBG0, +50.0 on NESDR1) and at 7.812 MHz (+34.8, +20.4).
+    - NESDR1's strongest is 5.305 MHz at +56.1 dB.
+    - 4.899 MHz is where 62.5 MHz lands on a 28.8 MHz ADC: 62.5 − 2 × 28.8 = 4.900 MHz [D].
+  - **Tuner mode:** the two dongles show the same lines to within the 1 kHz bin, so the lines are in the RF and not made
+    in either receiver.
+    - 17 of the 18 strongest (+26 to +48 dB) sit on multiples of 1.5625 MHz, a 640 ns period, 80 of the i210's 8 ns
+      ticks. 112.5, 162.5, 187.5, 500, 525, 750 and 875 MHz are among them.
+    - Each is displaced by −19 to −30 ppm, and by −24.0 ppm at 750 and 875 MHz (+47 and +48 dB), where the 1 kHz bin is
+      worth about 1 ppm.
+    - That matches the PHC's ~24 ppm slow rate in point 2, so the emission was timed by the PHC's clock [D]. The dongles'
+      own tuning errors are inside that figure, unmeasured; the two agree to about 1 ppm at 875 MHz.
+    - The exceptions: 126.867 MHz, and two lines near 1.96 GHz.
+  - **Gone after the re-arm:** the next capture of every direct-sampling tune, 03:42:08–03:42:17Z (epoch A, after the
+    03:41:49Z re-arm), is no more than +1.7 dB above the reference.
+  - **Not observed, the bound:**
+    - Nothing was captured from 03:36:27 to 03:38:07Z or from 03:40:15 to 03:42:08Z, so neither the onset, nor the
+      03:40:58Z servo step, nor the 15–30 s in NONE is seen.
+    - The waveform is open. What is measured is a 1.5625 MHz line family with a strong 62.5 MHz member, not the plain
+      ~62.5 MHz square the [A] candidate above described.
+    - That it came from SDP1, through the injector, is the candidate's mechanism, not tested here [D].
+  - **So nothing from 03:36:27 to 03:43:04Z is a control,** beyond the narrow fact that the 32 kHz grid was empty. The
+    "what survives at most" line above does not survive. The test was the one named above: a line confirms the burst.
 
 ## 6 · What broke, and what it cost
 
