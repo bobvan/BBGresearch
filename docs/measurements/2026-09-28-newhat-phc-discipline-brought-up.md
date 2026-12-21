@@ -96,7 +96,7 @@ edge and the integer in direct conflict; each fix broke the other. The cost was 
 discontinuity in a live run. **Seconds logged:** step 03:36:27Z, first re-arm 03:41:49Z (epoch A,
 75 s, scrap), PHC phase-step to TAI + re-arm 03:43:04Z (epoch B, current).
 
-**Gift: a comb-free antenna-only control set, 03:36:27Z → 03:41:49Z** — ~~armed pins~~, known-good
+**Gift: a comb-free ~~antenna-only~~ control set, 03:36:27Z → 03:41:49Z** — ~~armed pins~~, known-good
 chain, comb provably absent, ~~nothing else changed. The cleanest such window in the record.~~
 
 ⚠ **CORRECTED 2026-12-21 (Caleb, from my own session log of that night, excerpt in the caleb worktree's
