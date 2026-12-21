@@ -96,8 +96,24 @@ edge and the integer in direct conflict; each fix broke the other. The cost was 
 discontinuity in a live run. **Seconds logged:** step 03:36:27Z, first re-arm 03:41:49Z (epoch A,
 75 s, scrap), PHC phase-step to TAI + re-arm 03:43:04Z (epoch B, current).
 
-**Gift: a comb-free antenna-only control set, 03:36:27Z → 03:41:49Z** — armed pins, known-good
-chain, comb provably absent, nothing else changed. The cleanest such window in the record.
+**Gift: a comb-free antenna-only control set, 03:36:27Z → 03:41:49Z** — ~~armed pins~~, known-good
+chain, comb provably absent, ~~nothing else changed. The cleanest such window in the record.~~
+
+⚠ **CORRECTED 2026-12-21 (Caleb, from my own session log of that night, excerpt in the caleb worktree's
+`NOTES/step-20260928-tm2/`): NOT a clean control; caveat it before any use.**
+- **Pins in NONE, MEASURED.** My `establish()` call, started 03:41:22Z, released BOTH pins (sysfs `0 0` on SDP0 and
+  SDP1 in its output, which arrived 03:41:35Z) and then failed to re-arm on a path error. The 03:41:49Z re-arm started
+  SDP1 at 03:41:50.5Z and SDP0 at 03:41:52.0Z (their PHC start times at PHC − REALTIME = +36.496 s). So both pins sat in
+  func NONE, an undefined state (RULE 2), for 15–30 s ending at 03:41:50–52Z.
+- **Something else changed, MEASURED.** tm2servo stepped the whole PHC by −493.9 ms at 03:40:58Z, inside the window.
+- **SDP1 may not have been silent, [A] until tested** (Hardy's candidate on the I210 datasheet's FREQOUT loop, which
+  toggles the pin once per catch-up step, ~8 ns). During the comb's ~583 s catch-up, SDP1 would have been driving a
+  ~60–62.5 MHz square into the injector, not nothing. Supporting it: TIM-TM2's rising-edge counter advanced 11,156–31,225
+  per message after the step, against about one per second before the step and after the re-arm. The test is Survey's
+  run5 retained dongle raw: a strong line at ~3.0–4.9 MHz (the square's alias on the 28.8 MHz direct-sampling ADC) during
+  03:36:27–03:41:2xZ and not after 03:42Z.
+- **What survives at most:** "comb absent from its own grid, pins armed, PHC unstepped" for 03:36:27–03:40:58Z, and only
+  if that test comes back clean.
 
 ## ⚠ The PHC's free-run rate is NOT pinned — three estimates disagree
 
