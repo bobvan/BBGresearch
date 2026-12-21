@@ -162,7 +162,7 @@ encoder's and the receiver's filtering of the 57 kHz band against the pilot, so 
     - For about 26 minutes, 06:07–06:33Z, the 16 kHz rival rose from its night median of 4.65 dB, with the line levels
       inside the other captures' range, to about 1 dB (Caleb; origin open). It peaked at 9.6–10.1 dB in 061225 and decayed through 7.1–7.7 dB by 063305.
       061225 fell short. The five captures around it cleared by only 0.03–1.06 dB [M, registered solves].
-  - Caleb's wms fix (hub `bugfix/wms-proof-rival-parity`, under review) judges only rival grids that could light the
+  - Caleb's wms fix (merged to main on 2026-12-21, not yet deployed on the hosts) judges only rival grids that could light the
     64 kHz grid's lines while leaving its midpoints dark (64k/g odd: 12.8 kHz), or multiples of 64 kHz. A 16 kHz grid
     lights the midpoints too, so it cannot pass for the comb, and it is recorded but not judged. Under it 061225's three
     Q proofs pass with the 64 kHz score 10.6–10.8 dB over the 12.8 kHz rival (Caleb, proof only). Tonight's analysis stays on the registered wms, so 061225 counts as a refusal.
