@@ -62,8 +62,9 @@ PROOF_MIN_DB = 8.0            # 64k on-minus-mid must clear this AND beat every 
                               # share one column (a quarter, a quarter and half the rows), so the 16k median is an order statistic at the
                               # boundary of the rows the comb lights: band-edge rows and anything at the half-order column move it.  MEASURED
                               # at 30.048 MHz (evens 12.5 dB under the odds all night, 64k 11.4-11.8): 16k read 4.3-4.8 dB in most captures and
-                              # 8.4-10.1 in two (06:07, 06:12Z, line levels unchanged to 0.2 dB, half-order rows up ~8 dB, origin open), and
-                              # refused at a 0.03 dB margin.  Where the comb carries its own half-orders (the period-2 edge modulation, measured
+                              # 8.4-10.1 in two (06:07, 06:12Z, line levels unchanged to 0.2 dB, half-order rows up ~8 dB, origin open; this
+                              # proof on gt, eps from comb_rate).  06:07:15Z passed by 0.2 dB; the registered solves (2026-12-20-rate-fold)
+                              # refused 06:12:25Z on the proof, the night's one proof refusal in 31.  Where the comb carries its own half-orders (the period-2 edge modulation, measured
                               # on the dongles at UHF) the 16k score rises with the comb's SNR while the 64k score stays at the even/odd split,
                               # so the old rule refused a STRONGER comb [selftest case 5].
 PROOF_MIN_DB_X = 4.0          # at an EXCURSION tune the comb is weaker by design (12 dB down at 207 MHz on the Mini, calretune6) so the
