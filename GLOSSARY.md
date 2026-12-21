@@ -115,8 +115,8 @@ from σ_x (seconds) without the surrounding sentence. **Write `20.2σ`, `ADEV`, 
   NTS, a labelled SoOP mark with its published station bias), classed *kept true*, *stably biased* or *bias wanders*; the
   **UTC anchor** is the first link of an ambiguity resolution chain, and the **time-anchor ensemble** combines them. (b) keeps
   the word, being the larger and outward-facing family; (a) always carries "watermark" or uses Q. The two collide exactly
-  where the injector meets the survey: a watermark anchor tune is chosen OFF the broadcast bands, a time anchor is in-band
-  by definition, so each reading of a filter or band statement is coherent in its own remit and absurd in the other, with no
+  where the injector meets the survey: a watermark anchor tune is chosen OFF the broadcast bands, a SoOP time anchor sits in
+  a broadcast band by definition, so each reading of a filter or band statement is coherent in its own remit and absurd in the other, with no
   grammatical tell (the *terminator* pattern, The bench). Pages written before this entry are not rewritten: read "anchor"
   in wms and calibration pages as (a), in survey and cold-start pages as (b).
 - **Hardware timestamping** — OUR sense, always defined at first use: the SDR itself labels its samples, from a counter
