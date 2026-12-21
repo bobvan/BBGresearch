@@ -35,9 +35,16 @@ def decode(r, show_target=False):
     out = []
     tssdp, aux, tsim = r["TSSDP"], r["TSAUXC"], r["TSIM"]
     out.append(f"TSAUXC 0x{aux:08x}: EN_TT0={aux & 1} EN_TT1={aux >> 1 & 1} EN_CLK0={aux >> 2 & 1} EN_CLK1={aux >> 5 & 1} "
-               f"EN_TS0={aux >> 8 & 1} EN_TS1={aux >> 10 & 1} PLSG={aux >> 17 & 1}")
+               f"ST0={aux >> 4 & 1} ST1={aux >> 7 & 1} EN_TS0={aux >> 8 & 1} EN_TS1={aux >> 10 & 1} PLSG={aux >> 17 & 1}")
+    out.append("       (ST0/ST1 are bits 4/7: igb sets EN_CLKn|STn for a clock output and EN_TTn alone for target time; reserved in datasheet v3.7)")
     out.append(f"TSIM   0x{tsim:08x}: " + " ".join(f"{n}={tsim >> i & 1}" for i, n in enumerate(TSIM_BITS)))
     out.append(f"TSSDP  0x{tssdp:08x}")
+    for n, (sel, en) in enumerate(((0, 2), (3, 5))):
+        if tssdp >> en & 1:
+            out.append(f"  AUX{n} (EXTTS channel {n}) INPUT <- SDP{tssdp >> sel & 3}; TSAUXC.EN_TS{n}={aux >> (8 + 2 * n) & 1}; "
+                       f"TSIM.AUTT{n}={tsim >> (5 + n) & 1}")
+        else:
+            out.append(f"  AUX{n} (EXTTS channel {n}): no SDP routed (AUX{n}_TS_SDP_EN 0)")
     for sdp in range(4):
         lo, en = 6 + 3 * sdp, 8 + 3 * sdp
         if not tssdp >> en & 1:
@@ -47,6 +54,7 @@ def decode(r, show_target=False):
         if src.startswith("Freq"):
             hc = r["FREQOUT" + k] & 0x3FFFFFFF
             mode = "CLOCK OUTPUT (hardware, no interrupt)"
+            if not aux >> (4 if k == "0" else 7) & 1: mode += " [ST" + k + " CLEAR: a third state, not the driver's FREQOUT arm]"
             extra = f"half cycle {hc} ns = {hc / 1e6:g} ms -> {1e9 / (2 * hc):g} Hz" if hc else "FREQOUT 0"
             ns = r["TRGTTIML" + k] & 0x3FFFFFFF
             if hc: extra += f"; start nsec {'on' if ns % hc == 0 else 'OFF'} the half-cycle grid"
@@ -99,11 +107,14 @@ def read_hw(ptp, show_target):
 def selftest():
     # stock i210: SDP0 = FreqClock0 at 500 ms (1 Hz), SDP1 = FreqClock1 at 15.625 us (32 kHz); TT masks clear
     tssdp = (1 << 8) | (2 << 6) | (1 << 11) | (3 << 9)
-    r = dict(TSSDP=tssdp, TSAUXC=(1 << 2) | (1 << 5) | (1 << 8), TRGTTIML0=0, TRGTTIMH0=1766, TRGTTIML1=0,
+    tssdp |= (2 << 0) | (1 << 2)                                            # AUX0 <- SDP2 (bbgld's EXTINT)
+    r = dict(TSSDP=tssdp, TSAUXC=(1 << 2) | (1 << 4) | (1 << 5) | (1 << 7) | (1 << 8), TRGTTIML0=0, TRGTTIMH0=1766, TRGTTIML1=0,
              TRGTTIMH1=1766, FREQOUT0=500_000_000, FREQOUT1=15_625, TSIM=0b11)
     t = "\n".join(decode(r)); print(t)
     assert "SDP0: FreqClock0 -> CLOCK OUTPUT" in t and "500 ms -> 1 Hz" in t and "32000 Hz" in t and "SDP2: not" in t
     assert "TSIM.TT0=0 (expected 0" in t and "on the half-cycle grid" in t
+    assert "AUX0 (EXTTS channel 0) INPUT <- SDP2; TSAUXC.EN_TS0=1" in t and "AUX1 (EXTTS channel 1): no SDP" in t
+    assert "ST0 CLEAR" not in t and "ST0 CLEAR" in "\n".join(decode(dict(r, TSAUXC=r["TSAUXC"] & ~(1 << 4))))
     assert "1766" not in t and "target nonzero" in t, "TRGTTIM seconds must stay hidden by default"
     assert "1766.000000000" in "\n".join(decode(r, show_target=True))
     # an OFF-grid start (the grid mechanism): nsec not a multiple of the half cycle
