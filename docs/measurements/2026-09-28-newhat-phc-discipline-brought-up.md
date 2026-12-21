@@ -109,7 +109,8 @@ chain, comb provably absent, ~~nothing else changed. The cleanest such window in
 - **SDP1 may not have been silent, [A] until tested** (Hardy's candidate on the I210 datasheet's FREQOUT loop, which
   toggles the pin once per catch-up step, ~8 ns). During the comb's ~583 s catch-up, SDP1 would have been driving a
   ~60–62.5 MHz square into the injector, not nothing. Supporting it: TIM-TM2's rising-edge counter advanced 11,156–31,225
-  per message after the step, against about one per second before the step and after the re-arm. The test is Survey's
+  per message after the step, against ~1–2 per message before the step and after the re-arm (u-blox documents it as a
+  rising-edge counter; on this firmware it ran ~1.35 per second against a clean 1 PPS, so it is not a strict edge count). The test is Survey's
   run5 retained dongle raw: a strong line at ~3.0–4.9 MHz (the square's alias on the 28.8 MHz direct-sampling ADC) during
   03:36:27–03:41:2xZ and not after 03:42Z.
 - **What survives at most:** "comb absent from its own grid, pins armed, PHC unstepped" for 03:36:27–03:40:58Z, and only
