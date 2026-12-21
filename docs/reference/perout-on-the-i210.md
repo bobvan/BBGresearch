@@ -28,6 +28,18 @@ Everything else in this document follows from that.
 > scheduled it for an i210 that is not in production. Found while reviewing H-SW-12 (TimeHat's i226 lost its
 > time-sync interrupt on 2026-12-20, and with it a 1 Hz PPS that its PATCHED igc runs in Target Time:
 > `docs/design/rev-a-requirements-hat.md`).
+>
+> ⚠ **MEASURED 2026-12-21 05:07Z on MadHat (Hardy, `tools/tsregs.py` at d1c9139, read-only, one run): stock 1 Hz on
+> igb IS FREQOUT.** The i210's own registers, read through BAR0 mapped read-only (BDF 0001:01:00.0, 8086:1533; kernel
+> 6.18.39+rpt-rpi-2712, in-tree igb; no `link lost` in dmesg before or after), with SDP0 armed at 1 Hz and SDP1 at 32 kHz:
+> `TSSDP 0x00000f86` routes SDP0 to **FreqClock0** and SDP1 to FreqClock1; `TSAUXC 0x000001b4` has EN_CLK0, ST0, EN_CLK1
+> and ST1 set and **EN_TT0 = EN_TT1 = 0**; `FREQOUT0` holds a half-cycle of **500,000,000 ns**, `FREQOUT1` 15,625 ns;
+> `TSIM 0x00000022` leaves **TT0 and TT1 masked**. All four predictions of the FREQOUT reading held (written beside the
+> result before the read), and the Target Time reading fails on every discriminator. The register read decides the
+> branch directly, so the `--start-in-past` test is not needed. **Scope:** one host and one kernel; NewHat
+> (6.18.50, same source lines) and every other rate, 10 Hz included, are still DERIVED; TimeHat's PATCHED igc, which
+> runs 1 Hz in Target Time by design, was not read. Also read: SDP2 routed to AUX0 with EN_TS0 and TSIM.AUTT0 set
+> (bbgld's EXTINT), SYS_WRAP masked, TXTS unmasked.
 
 ## Conditions
 
@@ -92,7 +104,8 @@ rates take which branch. Upstream, verbatim (`igb_ptp_feature_enable_i210`, case
 and narrowed to the hosts' kernel branch: MadHat runs 6.18.39+rpt-rpi-2712 and NewHat 6.18.50+rpt-rpi-2712, and
 raspberrypi/linux `rpi-6.18.y` (fetched by the lead 2026-12-21 01:10Z) has the same lines in
 `igb_ptp_feature_enable_i210` (`ns = ns >> 1;` then the 70 ms / 125 / 250 / 500 ms test), and `igc_ptp.c` the same.
-The BUILT modules were not read (no `modinfo` on either host), so it stays derived until the hardware test.
+The BUILT modules were not read (no `modinfo` on either host), so it stays derived until the hardware test. ⚠ **MEASURED 2026-12-21 05:07Z for 1 Hz on MadHat** by reading the routing registers
+(note at the top of this page): SDP0 on FreqClock0 with a 500 ms half-cycle, no Target Time enabled or unmasked.
 
 | | `use_freq = 1` — **FREQOUT** | `use_freq = 0` — **Target Time** |
 |---|---|---|

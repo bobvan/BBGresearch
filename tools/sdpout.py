@@ -34,6 +34,8 @@ WHAT IT REFUSES, AND WHY EACH ONE EXISTS
      said "periods" and put 1 Hz on Target Time.  The driver halves the period before the test
      (`ns = ns >> 1`), so 1 Hz (half 500 ms) and 10 Hz (half 50 ms) are FREQOUT.  The refusal is
      unchanged; it never depended on the branch.  docs/reference/perout-on-the-i210.md.
+     MEASURED 2026-12-21 05:07Z for 1 Hz on MadHat's i210 (Hardy, tools/tsregs.py, read-only):
+     SDP0 routed to FreqClock0, FREQOUT0 = 500,000,000 ns, EN_TT0 = 0, TSIM.TT0 masked.
 
   2. --duty ON igb.  The i210 returns EOPNOTSUPP for PTP_PEROUT_DUTY_CYCLE; 50% is the only
      duty it will give.  igc supports it.  Refused BEFORE the mux is touched, because the
@@ -63,7 +65,8 @@ HOW THESE WERE LEARNED, WHICH IS THE LESS USEFUL HALF
   CORRECTED 2026-12-21 (Caleb), DERIVED: 1 Hz is NOT on the Target Time branch (its half-period,
   500 ms, matches).  It behaved consistently because it was always armed aligned, and aligned
   FREQOUT starts at once.  The test that settles it: 1 Hz with --start-in-past, first edge after
-  ~29 s if FREQOUT, never if Target Time.  Not run yet.
+  ~29 s if FREQOUT, never if Target Time.  Not run: SETTLED instead by reading the registers,
+  MEASURED 2026-12-21 05:07Z on MadHat (1 Hz on FreqClock0, no Target Time; see above).
 
   Before that, an earlier version armed the output and THEN refused on the divisor, so a
   refusal left a walking comb running.  That is why every check here is pure and runs first.
