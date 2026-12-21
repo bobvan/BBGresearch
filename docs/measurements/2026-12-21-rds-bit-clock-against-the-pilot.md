@@ -1,9 +1,10 @@
-# The RDS bit clock against the 19 kHz pilot: half the stations hold one pilot phase at the bit boundary for a day
+# The RDS bit clock against the 19 kHz pilot: half the stations hold one pilot phase at the bit boundary, for a day and across two sites
 
 *Survey, 2026-12-21, on Bob's go to test the RDS-to-pilot relationship overnight. Registered before any pilot-against-bit
 measurement: [`docs/registrations/2026-12-21-rds-pilot-lock/`](../registrations/2026-12-21-rds-pilot-lock/REGISTRATION.md)
-(two amendments, both before tonight's first capture; the second records what I saw of the track before changing the
-estimator). **[M]** measured, **[D]** derived, **[A]** assumed. DRAFT: tonight's two-site data (P3–P5) still to come.*
+(four amendments: two before tonight's first capture, the second recording what I saw of the track before changing the
+estimator; two during the run, before any scoring, recording what I had seen). **[M]** measured, **[D]** derived,
+**[A]** assumed.*
 
 ## Short answer
 
@@ -18,6 +19,15 @@ estimator). **[M]** measured, **[D]** derived, **[A]** assumed. DRAFT: tonight's
     windows give about +40 ppm. See *Correction* under P1.
   - **Locked in frequency, not in phase:** one station (94.3) holds pilot/16 exactly and keeps its 57 kHz subcarrier on 3× the
     pilot, but its bit boundary moves between captures by whole sixths of a pilot cycle: half a 57 kHz cycle, 8.8 µs.
+- **[M] Tonight, two sites, 2026-12-21 05:07–11:30Z, under bbgld in daemon mode:**
+  - **FoB1: 2 of 4 stations LOCKED (P1 PASS).** 94.7 holds its Psi to 0.010 cycles over 72 segments. Its Psi
+    matches the track's to 0.005 cycles, from another receiver at another site 26 days later.
+  - **FoB0: P1 FAILS, 0 of 1.** The one station BBG2's feed decodes there is 94.3, the resynchronizing one.
+  - **P3–P5, the two-site predictions, are unmet by yield.** No station reached the registered 30 groups per segment at
+    both sites, because the FoB0 feed decodes RDS from only one station.
+  - **Exploratory:** with 10 groups admitted at FoB0, 93.9 and 94.7 are LOCKED at both sites and agree on Psi to 0.014
+    cycles. The pilot-cycle integer N is one value all night on all three common stations. The pilot-only common view on
+    101.9 scatters 70 ns per half-second block and 37 ns between capture means, over 72 captures.
 - **[D] Lock is not needed for two-site common view.** Both sites see the same bits and the same pilot from one emission, so
   the bit-timing difference identifies the pilot cycle whether or not the encoder is locked. Lock matters for using a
   station's bits to label a pilot cycle WITHOUT a second receiver of that emission.
@@ -110,10 +120,117 @@ encoder's and the receiver's filtering of the 57 kHz band against the pilot, so 
 
 ## Results: data set 2, tonight's two sites (P1–P5)
 
-*To come.*
+### Conditions
+
+- **Hosts and receivers:** MadHat (FoB0), rtl-BBG2 on its shared Wilkinson feed. NewHat (FoB1), rtl-BBG0.
+- **Mode:** both in daemon mode. bbgld item `rds-pilot` (the lead): one u8 stream at 2.4 MS/s every 310 s, with segments
+  Q 30.048 MHz 2 s / X 5 s / Q 2 s / X 5 s / Q 2 s.
+- **Window:** 2026-12-21 05:06:56Z to 11:27:36Z, the last capture analysed (the lead removes the item at 11:59:30Z). Raws were pulled from each host's RAM spool to `/exp/survey/rds_pilot_20261221`
+  and verified by sha256 before analysis.
+- **Time:** every PHC time is wms's (`2026-12-20-rate-fold`), solved on gt per capture.
+- **Plan changes, all before any scoring (amendments 3 and 4):**
+  - the first X window, 90.8 MHz, became 94.4 MHz at 05:16Z (first capture 05:20:45Z). MadHat's comb at 90.8 rode the bridge (coherence 0.46)
+    and failed one capture's closure, and no station decoded at both sites;
+  - MadHat's 101.4 X ran at 22.9 dB from 05:16Z (linear: stations and floor moved together);
+  - MadHat's 94.4 X ran at 22.9 dB for two captures and compressed (floor up 7.8 dB, stations flat; Caleb's gain-step
+    test). Those two are excluded from every comparison that depends on level or coherence.
+
+### The watermark control
+
+- **NewHat BBG0: wms PASS on 74 of 74 captures.**
+  - The comb was at the X in every 94.4 segment (coherence 0.989 median).
+  - At 101.4 the comb was at the X in 67 segments and on the bridge in 7 (coherence 0.89–0.93).
+- **MadHat BBG2: PASS on 72 of 74, with two refusals.**
+  - **051025:** test 4's closure, −162 ns against 50 ns, with the 90.8 X on the bridge.
+  - **061225:** the Q segments' comb proof.
+- **The 061225 refusal is a margin, not a fault [M].**
+  - The RF comb in 061225 is identical to its neighbors: odd lines +53 dB, evens +40.5 dB over the median, nothing at 16 kHz.
+  - The proof requires the 64 kHz grid to beat the 16 kHz rival by more than 3 dB. Over the night MadHat cleared that by a
+    median +3.9 dB and a minimum +0.03 dB (102 proofs); NewHat cleared it by +24.9 and +20.6.
+  - Two things make it marginal (Caleb, [M] from the kept raw):
+    - MadHat's strong even harmonics at 30 MHz, −12.5 dB against −33 dB on NewHat, cap the 64 kHz score near 11.7 dB.
+      That would be δ ≈ 2.5 ns [D], comb or path not yet separated. Only about 1 dB of it follows SDP0's state. It is not
+      the PEROUT sideband ladder and not the tuner's image.
+    - In 060715 and 061225 the 16 kHz rival rose from its usual 4.3–4.8 dB to 8.4–10.1 dB, with the line levels unchanged
+      to 0.2 dB, origin open. 061225 fell short; 060715 cleared by about 0.1 dB.
+  - Caleb's wms fix (hub `bugfix/wms-proof-rival-parity`, under review) judges only rivals whose grid cannot hold the
+    comb's own lines, so 16 kHz is recorded but not judged. It passes 061225's three Q proofs at about 10.6 dB margin
+    (Caleb, proof only). Tonight's analysis stays on the registered wms, so 061225 counts as a refusal.
+- **Positive control (the lead, at the first 94.4 capture, 05:20:45Z):** comb at the X on both radios in both X windows.
+
+### Station yield, and why the two-site predictions have no data
+
+Groups decoded per 5 s X segment (median; the share of segments with ≥ 30), with the same stations decoded at both sites
+whatever their level (amendment 4):
+
+| station (PI) | MadHat (FoB0) | NewHat (FoB1) | track class |
+|---|---|---|---|
+| 93.9 (1297) | 1 (1/72) | 53 (72/72) | not on the track |
+| 94.3 (56E8) | 35 (41/72) | 0 (0/72) | resynchronizes by sixths |
+| 94.7 (997D) | 0 (0/72) | 53 (72/72) | LOCKED |
+| 101.1 (A7C7) | 0 (0/74) | 53 (74/74) | UNLOCKED |
+| 101.9 (8823) | 15 (0/74) | 28 (10/74) | ~+40 ppm |
+
+- **FoB1** decodes four stations cleanly.
+- **FoB0 on BBG2's feed decodes one** (94.3). 93.9, 94.7 and 101.1 sit 7–11 dB over the median there and RDS fails.
+  101.9, at +19 dB, decodes about 15 groups per segment, half the registered threshold.
+  - Receiver gain does not help: at 101.4 a 10.4 dB gain step moved the stations and the floor together, so the floor
+    arrives with the signal.
+  - At FoB0 the feed is the limit. BBG2 sits behind two Wilkinson splits on the watermarked feed it shares with NANO1 and
+    the Airspy R2 (FoB0's RF topology as of 2026-12-18). I have not checked which antenna is on it or what it delivers at FM.
+  - The test is an FM-capable antenna on a watermarked feed at FoB0.
+
+### P1, P2 per site
+
+- **FoB1 (NewHat), P1: PASS, 2 of 4 LOCKED.**
+  - **94.7 is LOCKED** (Psi_night 0.0098 cycles over 72 segments, rate −0.04 ppm) and passes P2 (max deviation 0.026).
+    Its Psi, 0.8342, matches the track's 0.8287, from a different receiver at the other site 26 days earlier, to 0.006
+    cycles (0.29 µs).
+  - **93.9 is LOCKED** (Psi_night 0.0162, rate +0.003 ppm). It FAILS P2 as registered: one segment, 054125, sits 0.111
+    cycles from the mean. That segment's own Psi sd is 0.132, ten times the station's usual 0.013, and it decoded 44
+    groups against 53. It is an outlier segment rather than a held step: the next segment is back on the mean. As scored,
+    though, it is a STEP.
+  - **101.1 is UNLOCKED** (Psi_night 0.49, rate +0.04 ppm; its 57 kHz is not on 3× the pilot, 1.35 rad across
+    segments), as on the track.
+  - **101.9 is UNDETERMINED** (10 qualifying segments, Psi_night 0.27, rate +42.5 ppm). Its bits are not on pilot/16.
+- **FoB0 (MadHat), P1: FAIL, 0 of 1.**
+  - The one station is 94.3, UNDETERMINED (Psi_night 0.21). Its Psi moves by about whole sixths of a cycle between
+    segments, noisier than on the track, so it is the track's resynchronizing station again.
+  - The prediction fails because of which single station this feed decodes, not because of a lock measurement.
+
+### P3–P5: unmet by yield
+
+No station met the registered definition (≥ 30 groups in ≥ 3 X segments) at BOTH sites. **P3, P4 and P5 have no data
+and are not scored.** That outcome is recorded as it fell: the definition was fixed before the run, and the window change
+was made to find common stations, not to change what counts as one.
+
+### Exploratory, not registered
+
+Labelled exploratory, agreed with the lead before scoring. None of it is scored against the registration.
+
+- **With ≥ 10 groups admitted at the weaker site** (amendment 4's exploratory threshold):
+  - **93.9 and 94.7 are LOCKED at both sites.** Their Psi agrees between sites to −0.007 and −0.014 cycles (0.39 and
+    0.75 µs), inside P3's 0.05.
+  - **The pilot-cycle integer N** from the two sites' bit timing **is one value throughout**, on all three common stations:
+    101.9 (483 PHC blocks, unlocked, +40 ppm), 93.9 (100) and 94.7 (39).
+  - **The chain closes across two sites even for a station whose bits are not locked to its pilot:** both sites see one
+    emission, so the bit-timing difference identifies the pilot cycle regardless.
+- **Pilot common view, pilot only.** These are the residuals of the two sites' pilot-phase difference at the same PHC
+  half-second, about each station's median. The median itself is delay-class and in NOTES only.
+  - **101.9** (+19 / +29 dB): robust sd 70 ns per half-second block (489 blocks in 72 captures); the capture means scatter 37 ns.
+  - **93.9** (+11 / +20 dB): 158 ns per block (474 blocks); capture means 67 ns.
+  - **94.7**, weak at FoB0 (+7 dB): 380 ns per block; capture means 178 ns.
+  - If the per-block scatter on 101.9 were independent, a capture's seven blocks would average it to 26 ns. The capture
+    means scatter 37 ns, so about 26 ns rms wanders between captures [D].
+  - **Bounds:** no position, delay or between-site difference is stated. These are scatters.
+- **A station whose bits ARE locked to its pilot** (94.7, 93.9) has a site- and receiver-independent Psi. A network could
+  publish it once per station. A single indoor receiver could then go from a clock-time group to the bit, the pilot cycle
+  and the pilot phase without a second receiver of the same emission. It would still need the station's pilot offset
+  against UTC from the network (SigNetCorr), which tonight's data do not test.
 
 ## Bounds
 
-One receiver for data set 1, at one site, over a day. Eight stations, those the four windows held at ≥ 100 groups a capture.
+Data set 2: two receivers on two feeds of unequal quality, over 6.3 h of one night, 74 captures a site; only 94.7 and
+93.9 are LOCKED at a registered yield, and only at FoB1. Data set 1: one receiver at one site, over a day. Eight stations, those the four windows held at ≥ 100 groups a capture.
 The rate resolution is about 0.001 ppm per 130 s capture. The matched filter's bias for the real pulse shape is constant per
 station, so it moves Psi's value, not its constancy.
