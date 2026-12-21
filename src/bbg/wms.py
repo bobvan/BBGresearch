@@ -55,6 +55,17 @@ PROOF_MIN_DB = 8.0            # 64k on-minus-mid must clear this AND beat every 
                               # at FoB0, 27 dB) was in the band: 64 is not a multiple of 40, so that grid cannot make the 64k column and
                               # cannot masquerade as the comb.  Non-containing rivals are RECORDED (independent_rasters), never refused.
                               # `2026-12-19-a-40khz-raster-at-fob0-and-the-proofs-rival-rule.md`
+                              # ⚠ 2026-12-21 (Caleb, from Survey's MadHat BBG2 refusal at 06:12:25Z): JUDGED only where 64k/g is ODD (12.8k)
+                              # or g is a multiple of 64k.  A grid with 64k/g EVEN (16k, 8k) has a point on the 64k MID column, so a raster
+                              # on it fills the mid column and fails the 64k score on its own (the 12-19 page says so); what it adds is a
+                              # score for the COMB'S OWN even family.  In the 16k fold the comb's odd and even lines and its empty half-orders
+                              # share one column (a quarter, a quarter and half the rows), so the 16k median is an order statistic at the
+                              # boundary of the rows the comb lights: band-edge rows and anything at the half-order column move it.  MEASURED
+                              # at 30.048 MHz (evens 12.5 dB under the odds all night, 64k 11.4-11.8): 16k read 4.3-4.8 dB in most captures and
+                              # 8.4-10.1 in two (06:07, 06:12Z, line levels unchanged to 0.2 dB, half-order rows up ~8 dB, origin open), and
+                              # refused at a 0.03 dB margin.  Where the comb carries its own half-orders (the period-2 edge modulation, measured
+                              # on the dongles at UHF) the 16k score rises with the comb's SNR while the 64k score stays at the even/odd split,
+                              # so the old rule refused a STRONGER comb [selftest case 5].
 PROOF_MIN_DB_X = 4.0          # at an EXCURSION tune the comb is weaker by design (12 dB down at 207 MHz on the Mini, calretune6) so the
                               # floor is lower; the structured spread (64k over every rival by 3 dB) is still required and is the tell
 SETTLE_S = 0.25               # discarded at the start of every segment before any statistic
@@ -208,7 +219,9 @@ def comb_proof(src, a, b, fs, slice_s=None, max_s=PROOF_MAX_S, min_db=PROOF_MIN_
         for g in vals: vals[g].append(RS.comb_grid_db(x[:L], fs_r, g))
     out = {g: float(np.median(v)) for g, v in vals.items()}
     d64 = out.get(64000, -99.0)
-    judged = {g: v for g, v in out.items() if g not in (64000, 32000) and (64000 % g == 0 or g % 64000 == 0)}   # grids that CONTAIN the 64k grid
+    judged = {g: v for g, v in out.items() if g not in (64000, 32000) and ((64000 % g == 0 and (64000 // g) % 2 == 1) or g % 64000 == 0)}
+    # ^ grids that put a point on every 64k ON point and none on its MID points (64k/g odd), or multiples of 64k: only these can
+    #   fill the on column with the mid column empty, i.e. masquerade.  64k/g even (16k) also fills the mid column; it is recorded.
     indep = [{"grid_hz": g, "db": round(v, 2)} for g, v in out.items() if g not in (64000, 32000) and g not in judged and v >= min_db]
     ok = d64 >= min_db and all(d64 > v + 3.0 for v in judged.values())
     return {"present": bool(ok), "db": out, "min_db": min_db, "slices": ns, "slice_s": slice_s, "read_s": (b - a) / fs, "eps_sized": eps_sized,
@@ -1539,30 +1552,55 @@ def _selftest(quick=False):
         xi6, side6, _ = _sim(fs=10e6, plan=((30.048e6, 1.0),)); x6 = (xi6[0::2].astype(np.float32) + 1j * xi6[1::2].astype(np.float32)).astype(np.complex64)
         pr = comb_proof(lambda i, j: x6[i:j], 2_000_000, x6.size, 10e6)
         assert pr["present"] and 64000 in pr["db"] and 32000 in pr["db"], pr      # the simulated comb proved at the R2's rate
-        # 5. THE RIVAL RULE (2026-12-19, the 40 kHz raster of FoB0): +3 dB is judged against CONTAINING grids only (12.8k, 16k, multiples
-        #    of 64k); a non-containing raster is RECORDED, never refused.  Fires once (a 16k raster within 3 dB of the comb: refused on the
-        #    rule with the floor passed) and passes a compliant case (the same raster 1.8 dB lower); a 40k raster 0.7 dB under the
-        #    comb passes and is in the record.  ⚠ The simulated comb is flat across the band, so "score 1 dB under" means per-line
-        #    parity, which also breaks the PPS slot fold (a 25 us pulse train of the comb's power); the real raster's lines were
-        #    16 dB under the comb's strongest and only its MEDIAN line within 3 dB, so the solve-level case uses a weaker raster.
+        # 5. THE RIVAL RULE (2026-12-19, the 40 kHz raster of FoB0): +3 dB is judged against CONTAINING grids only; a non-containing
+        #    raster is RECORDED, never refused.  ⚠ 2026-12-21 (Caleb, Survey's MadHat BBG2 refusal): "containing" now means 64k/g ODD
+        #    (12.8k) or a multiple of 64k, the grids that fill the 64k ON column and not its MID column.  16k fills the mid column too, so
+        #    a 16k raster cannot make the 64k score and is recorded; what the 16k rule refused was the comb's own even family.
+        #    Fires once on the masquerade it exists for (a 12.8k raster and NO comb: the 64k score passes its floor, the rule refuses) and
+        #    passes the compliant cases: a comb with evens 12.5 dB down (Survey's 06:12:25Z split) and half-orders 15 dB down (the
+        #    period-2 edge modulation measured at UHF), at two SNRs, where the old rule refused the stronger; a 16k raster beside the
+        #    comb; a 40k raster 0.7 dB under it.  ⚠ The simulated comb is flat across the
+        #    band, so "score 1 dB under" means per-line parity, which also breaks the PPS slot fold (a 25 us pulse train of the comb's
+        #    power); the real raster's lines were 16 dB under the comb's strongest and only its MEDIAN line within 3 dB, so the
+        #    solve-level cases use weaker rasters.
         def _qp(S, A):
             xi_, side_, _ = _sim(plan=((30.048e6, 1.0),), q_raster=(S, 5000.0, A)); x_ = (xi_[0::2].astype(np.float32) + 1j * xi_[1::2].astype(np.float32)).astype(np.complex64)
             return comb_proof(lambda i, j: x_[i:j], 1_500_000, x_.size, 6e6)
+        def _lines(fams, fs_=6e6, n_=1_500_000, sd=1.0, seed=11):
+            """Lines synthesized on exact FFT bins (4 Hz at these defaults): fams = [(spacing_hz, offset_hz, amplitude)], over the
+            86 % of the band the simulated front end passes, random phases, complex Gaussian noise of sd per sample."""
+            rg = np.random.default_rng(seed); X = np.zeros(n_, np.complex128); df_ = fs_ / n_
+            for sp, off, amp in fams:
+                f_ = off + sp * np.arange(-int(0.43 * fs_ // sp) - 1, int(0.43 * fs_ // sp) + 2); f_ = f_[np.abs(f_) < 0.43 * fs_]
+                X[np.round(f_ / df_).astype(int) % n_] = amp * n_ * np.exp(2j * np.pi * rg.random(f_.size))
+            x_ = np.fft.ifft(X) + sd * (rg.standard_normal(n_) + 1j * rg.standard_normal(n_)) / np.sqrt(2)
+            return comb_proof(lambda i, j: x_[i:j].astype(np.complex64), 0, n_, fs_)
+        old_rule = lambda pr_: pr_["db"][64000] >= PROOF_MIN_DB and all(pr_["db"][64000] > pr_["db"][g_] + 3.0 for g_ in (12800, 16000))
+        pm = _lines([(12800.0, 0.0, 0.05)])                               # the masquerade: no comb, a raster on 12.8k
+        assert not pm["present"] and pm["db"][64000] >= PROOF_MIN_DB and pm["db"][12800] >= pm["db"][64000] - 3.0 and pm["judged_rivals"] == [12800], pm["db"]   # FIRES
+        ev, hv = 10 ** (-12.5 / 20), 10 ** (-15.0 / 20); pe = {}
+        for A_ in (0.06, 0.2):                                           # odds (32k x odd), evens 12.5 dB down, half-orders 15 dB down
+            pe[A_] = _lines([(64000.0, 32000.0, A_), (64000.0, 0.0, A_ * ev), (32000.0, 16000.0, A_ * hv)])
+            assert pe[A_]["present"] and pe[A_]["judged_rivals"] == [12800], (A_, pe[A_]["db"])       # the comb with its own families PASSES
+        assert old_rule(pe[0.06]) and not old_rule(pe[0.2]), (pe[0.06]["db"], pe[0.2]["db"])            # the old rule refused the STRONGER comb
         p40 = _qp(40000.0, 22.0); d64_ = p40["db"][64000]
         assert p40["present"] and d64_ >= PROOF_MIN_DB and d64_ - 3.0 < p40["db"][40000] < d64_, p40["db"]      # "beat every rival" refused this
-        assert [r_["grid_hz"] for r_ in p40["independent_rasters"]] == [40000] and p40["judged_rivals"] == [12800, 16000], p40
-        p16 = _qp(16000.0, 26.0)
-        assert not p16["present"] and p16["db"][64000] >= PROOF_MIN_DB and p16["db"][16000] >= p16["db"][64000] - 3.0, p16["db"]   # FIRES on the rule
+        assert [r_["grid_hz"] for r_ in p40["independent_rasters"]] == [40000] and p40["judged_rivals"] == [12800], p40
+        p16 = _qp(16000.0, 26.0)                                         # refused until 2026-12-21; a 16k raster cannot make the 64k score
+        assert p16["present"] and p16["db"][16000] >= p16["db"][64000] - 3.0 and any(r_["grid_hz"] == 16000 for r_ in p16["independent_rasters"]), p16["db"]
         p16c = _qp(16000.0, 20.0)
-        assert p16c["present"] and p16c["db"][16000] < p16c["db"][64000] - 3.0 and p16c["independent_rasters"] == [], p16c["db"]     # the compliant case PASSES
+        assert p16c["present"] and p16c["db"][16000] < p16c["db"][64000] - 3.0, p16c["db"]
         xi9, side9, _ = _sim(q_raster=(40000.0, 5000.0, 10.0)); p9 = os.path.join(td, "raster40.cs16"); xi9.tofile(p9)   # 12: PPS margin 3.8; 18: 2.7, refused
         r9 = solve(np.memmap(p9, dtype=np.int16, mode="r"), side9)
         assert r9["verdict"] == "PASS" and all(any(ir["grid_hz"] == 40000 for ir in q_["proof"]["independent_rasters"]) for q_ in r9["q"]), (r9["why"], [q_["proof"] for q_ in r9["q"]])
-        xi10, side10, _ = _sim(q_raster=(16000.0, 5000.0, 26.0)); p10 = os.path.join(td, "raster16.cs16"); xi10.tofile(p10)
+        xi10, side10, _ = _sim(q_raster=(16000.0, 5000.0, 10.0)); p10 = os.path.join(td, "raster16.cs16"); xi10.tofile(p10)
         r10 = solve(np.memmap(p10, dtype=np.int16, mode="r"), side10)
-        assert r10["verdict"] == "FAIL" and any(w.startswith("Q0: comb not proved") for w in r10["why"]), r10["why"]
-        raster_note = (f"rival rule: comb {p40['db'][64000]:.1f} dB with a 40k raster at {p40['db'][40000]:.1f} PASSES and records it; "
-                       f"a 16k raster at {p16['db'][16000]:.1f} against {p16['db'][64000]:.1f} REFUSES, at {p16c['db'][16000]:.1f} passes")
+        assert all(q_["proof"]["present"] for q_ in r10["q"]) and not any("comb not proved" in w for w in r10["why"]), (r10["why"], [q_["proof"]["db"] for q_ in r10["q"]])
+        # ^ the PROOF only: this raster (16k at 11 dB on the fold, per-line parity with the comb) also breaks the PPS slot fold, as the
+        #   note above says of flat simulated rasters, and the solve then refuses on that test (MEASURED 2026-12-21: margin 1.2 dB < 3)
+        raster_note = (f"rival rule: a 12.8k raster with no comb ({pm['db'][64000]:.1f} on 64k) REFUSES; a comb with evens and half-orders PASSES "
+                       f"(16k {pe[0.06]['db'][16000]:.1f}/{pe[0.2]['db'][16000]:.1f} at 64k {pe[0.06]['db'][64000]:.1f}/{pe[0.2]['db'][64000]:.1f}; the old rule refused the stronger); "
+                       f"a 40k raster at {p40['db'][40000]:.1f} and a 16k raster at {p16['db'][16000]:.1f} beside the comb PASS and are recorded")
         # 13. THE U8 READER, THE PPS EDGE RULE AND THE POSITION GUARD (2026-12-20), on one-stream RTL-like captures at 2.048 MS/s (u8,
         #     32,768-sample transfers, host NewHat), every one through load_capture so the sidecar's sample_type picks the dtype:
         F8 = 2.048e6
