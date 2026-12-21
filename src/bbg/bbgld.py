@@ -1499,8 +1499,16 @@ class Schedule:
         for it in d.get("items", []):
             item = Item(it)
             old = self.items.get(item.id)
-            if old:                                   # keep runtime state across a reload
-                item.next_start, item.cycles, item.last_start, item.running_on, item.spent = old.next_start, old.cycles, old.last_start, old.running_on, old.spent
+            if old:
+                # Keep runtime state AND THE OBJECT across a reload: an in-flight run holds this object (run["item"]) and its
+                # completion clears running_on on it.  Copying the state into a NEW object left that one 'running' forever,
+                # never offered by ready() again until bbgld restarted: five items frozen 8 h on MadHat and NewHat,
+                # 2026-12-21 05:07-13:14Z, by schedule edits that landed during their captures (selftest K2).  The new
+                # config takes effect from the next tune the run dispatches; the run's own tune list was fixed at its start.
+                rt = (old.next_start, old.cycles, old.last_start, old.running_on, old.spent)
+                old.__dict__.clear(); old.__dict__.update(item.__dict__)
+                old.next_start, old.cycles, old.last_start, old.running_on, old.spent = rt
+                item = old
             new[item.id] = item
         for k, v in self.items.items():               # one-shots survive a reload: ctl requests, and once items dropped from the file
             if v.once and k not in new: new[k] = v
@@ -4059,6 +4067,21 @@ def _selftest_radios():
     assert all(os.path.exists(r["iq"]) for r in kept) and not any(os.path.exists(r["iq"]) for r in unk), "retention: non-keep raw must expire, keep must stay"
     assert all(os.path.exists(m) for m in metas), "sidecars must always stay"
     print("  K. fake workers: HF item placed on the capable radio only; captures, accounting, keep_every_k, TTL    PASS")
+    # K2. A schedule RELOAD while an item is in flight must not freeze it (the lead, 2026-12-21: on MadHat and NewHat five
+    #     items froze for 8 h after schedule edits landed during their captures; reload() built NEW Item objects and copied
+    #     running_on, and the completion cleared running_on on the OLD object the run held).  Fired first on the unfixed
+    #     reload: there the item never ran again.
+    surv = mgr.schedule.items["surv"]; t1 = time.time()
+    while time.time() - t1 < 8 and surv.running_on is None: mgr.tick(); time.sleep(0.02)
+    assert surv.running_on is not None, "K2: surv never started"
+    c0 = surv.cycles; st = os.stat(schp); os.utime(schp, (st.st_atime, st.st_mtime + 5))
+    assert mgr.schedule.reload(), "K2: the reload was not taken"
+    t1 = time.time()
+    while time.time() - t1 < 12 and mgr.schedule.items["surv"].cycles < c0 + 2: mgr.tick(); time.sleep(0.05)
+    live = mgr.schedule.items["surv"]
+    assert live.cycles >= c0 + 2, f"K2: frozen by the reload: cycles {c0} -> {live.cycles}, running_on {live.running_on}"
+    while time.time() - t1 < 20 and live.running_on is not None: mgr.tick(); time.sleep(0.05)
+    print("  K2. a reload during an in-flight capture: the item completes and runs again, not frozen             PASS")
     # L. release is LOUD and the placer skips a released radio; reopen restores it.
     r = mgr.release("rtl-A", 2.0, "caleb", pid=os.getpid()); assert r["ok"] and mgr.radios["rtl-A"]["state"] == "released" and mgr.events[-1]["event"] == "released"
     n0 = mgr.radios["rtl-A"]["captures"]; mgr.tick(); time.sleep(0.3); mgr.tick(); assert mgr.radios["rtl-A"]["captures"] == n0
