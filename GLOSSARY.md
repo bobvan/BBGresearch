@@ -472,8 +472,8 @@ anything before 2026-09-22 is NewHat, and between 09-22 and 09-27 is MadHat.
   WBBM-TV RF 12, read 15.438 s late at 15:30–16:21Z and 15.476 s from 16:41Z, so its bias stepped twice in five weeks; see
   the "Stably" warning below);
   DAB's FIG 0/10 (0.87–0.92 s late, each ensemble constant to 0.05 ms for 7 days at two sites); an HD Radio L1 frame edge
-  (0.07–0.73 s from the nearest GPS frame-grid point; 6 of 17 Chicago stations within 4 µs over 8 h, one night at
-  one site). It is one of
+  (0.07–0.73 s from the nearest GPS frame-grid point; ~~6 of 17 Chicago stations within 4 µs~~ 6 of the 16 Chicago stations with a
+  residual within 4.1 µs over 8 h, one night at one site; corrected 2026-12-21 from Survey's check: 90.1's site was not matched). It is one of
   three classes, sorted by WHO OWNS THE BIAS, not by its size:
   - **kept true** (Bob, 2026-12-17; named "true by design" until then, renamed on Caleb's point): an operator keeps the
     emission on UTC and answers for it, so only the path remains, which a receiver can compute alone (GNSS, NTS, WWV,
