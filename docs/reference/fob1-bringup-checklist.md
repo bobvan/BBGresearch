@@ -41,14 +41,14 @@ hardware — while `/sys/class/ptp/ptp0/pins/*` is DRIVER state and keeps printi
 re-arm SDP0/SDP1 with `sdpout.py --align` and re-prove from the RF (§3).** Assert in prerun that runtime PM is off on the
 i210 (`power/control = on`). (Link-down by itself does NOT reset — SYSTIM runs with the PHY down, measured.)
 **⚠ A PHC clock STEP is a separate trigger, and it is SELECTIVE (Survey, 2026-09-28 03:36:27Z, measured):** Caleb's
-`clock_settime` step of +1,138,076.346 s killed the **frequency-mode PEROUT (SDP1, comb)** on both dongles' direct captures at
+`clock_settime` step of +1,138,076.346 s killed the ~~**frequency-mode PEROUT**~~ **comb PEROUT (SDP1)** on both dongles' direct captures at
 that second — HF 10 MHz raw fold 26.1/25.7 → 0.7 dB (BBG0), 16.8/18.2 → 0.5 (NESDR1), first post-step peaks at chance on every
-direct tune — while the **target-time PEROUT (SDP0, PPS) kept pulsing** (the F9T still time-marks it) and sysfs still read SDP1
-`2 1`. Not a link event, not an igb reset: the step alone. Mechanism open (Caleb). **So the order in §2 is STEP FIRST, THEN
+direct tune — while the ~~**target-time PEROUT**~~ **PPS PEROUT (SDP0) kept pulsing** (the F9T still time-marks it) and sysfs still read SDP1
+`2 1`. Not a link event, not an igb reset: the step alone. ~~Mechanism open (Caleb).~~ ⚠ **2026-12-21:** both pins are FREQOUT on stock igb (MEASURED on MadHat), and the mechanism is DERIVED (Caleb): after a FORWARD step Δ a FREQOUT output keeps its target in PHC time and catches up one half-cycle per 8 ns tick, so it emits nothing at its own frequency for about Δ × 8 ns / half-cycle; its edges stay at the same PHC-time fraction, and an ODD number of half-cycles skipped flips its polarity. The 2026-09-28 step (+1,138,076.346 s) fits on all three counts [D]: the comb dark for ~583 s (still dark at its re-arm 322 s later), the PPS dark for ~18 ms (it "kept pulsing"), and 2,276,153 half-cycles skipped, odd, so the rising edge moved to the half-second (measured 343.6 → 499.9 ms; predicted ~500.1). **So the order in §2 is STEP FIRST, THEN
 ARM, then prove** — an arm before the step is an arm you will lose, and the driver will not tell you. The blocks between the
 step and the re-arm are a comb-free antenna-only control set.
 
-| event | SDP0 PPS (target-time) | SDP1 comb (frequency) | EXTTS | sysfs `pins/*` |
+| event | SDP0 PPS (~~target-time~~ FREQOUT, 500 ms half-cycle; ⚠ 2026-12-21) | SDP1 comb (frequency, 15.625 µs half-cycle) | EXTTS | sysfs `pins/*` |
 |---|---|---|---|---|
 | link-down alone | survives | survives | — | truthful |
 | any igb reset (`ip link up`, ifup/dhclient/NM, MTU, `ethtool -K`, Tx-timeout, resume) | **gone** | **gone** | **gone** | still says armed |
@@ -299,7 +299,7 @@ Files: `tools/node/bbg-startup.py`, `bbg-startup.service`, `servosup.sh`, `ntsga
    get close if needed"): 2026-09-28 03:36:27Z (REALTIME 1790566587), +1,138,076.346 s; post-step PHC − REALTIME +36.999905 s;
    TIM-TM2 arriving, accEst 14–17 ns; logged into run5's records with pre/post readings.** The servo input is the F9T timestamping
    the PHC's OWN SDP0 pulse via EXTINT (TM2), the `field-phc-is-the-gpsdo` design; ts2phc stays off; Caleb runs tm2servo, one
-   runner only. ⚠ **"SDP0 survived" means it kept pulsing, NOT that its edge is on the second:** a target-time PEROUT armed
+   runner only. ⚠ **"SDP0 survived" means it kept pulsing, NOT that its edge is on the second:** a ~~target-time~~ PEROUT (FREQOUT on stock igb, ⚠ corrected 2026-12-21) armed
    before a step of x.346 s keeps its OLD alignment unless the driver re-targets it, so its edge may now sit +0.346 s (or
    −0.654 s) from the true second while TM2 happily time-marks it. **Read TM2's fractional second: it must be .000 to within the
    arm's precision; if not, re-arm SDP0 with `sdpout.py --align` before trusting the PPS as a second marker** (the comb-to-PPS

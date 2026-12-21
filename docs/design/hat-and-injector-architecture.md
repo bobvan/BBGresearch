@@ -1937,7 +1937,7 @@ Requirements that follow. The measurements are the lead's [M]; the board consequ
 
 | net | from → to | what | notes |
 |---|---|---|---|
-| PPS | HAT SDP0 buffer → injector | 1 Hz, target-time PEROUT | the same edge GNSS EXTINT sees; 20 cm u.FL–u.FL jumper, delay-matched (item 11) |
+| PPS | HAT SDP0 buffer → injector | 1 Hz PEROUT, `--align` (~~target-time~~: on stock igb FREQOUT, MEASURED 2026-12-21; the mode is the DRIVER's choice, and a FREQOUT PPS has no interrupt a dead time-sync path could take) | the same edge GNSS EXTINT sees; 20 cm u.FL–u.FL jumper, delay-matched (item 11) |
 | COMB | HAT divider → injector | 32 kHz square | arm B; ÷25 of SDP1 in arm A; same 20 cm jumper (item 11, proposal) |
 | LF_COMB | HAT divider → injector | 6.4 kHz square | DNP until the LF PoC decides |
 | ADC_CLK | HAT SDP1 buffer → injector | 800 kHz (arm A) | DNP in arm B |

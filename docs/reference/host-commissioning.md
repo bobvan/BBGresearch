@@ -147,7 +147,7 @@ fallback; the GNSS cross-check still does the real work (+0.026 s on 10-29). Fir
 +36.999932 s, both PEROUTs armed, TM2 fine step −52 µs → −1 µs, LOCKED 13:20:54Z, comb proven from the RF on NANO1
 (+38.5 dB @162.55, +42.7 dB @300 MHz). ⚠ That first run armed BOTH pins and THEN fine-stepped, and a step can kill the
 frequency-mode comb while sysfs still reads `2 1` (RULE 1); it survived, by luck. **Reordered the same day (Caleb):** coarse
-step → arm SDP0 (target-time PPS, survives steps; the fine step needs its edges) → TM2 fine step → arm SDP1 last. Still
+step → arm SDP0 (~~target-time~~ PPS: FREQOUT on stock igb, ⚠ corrected 2026-12-21, MEASURED; it survives a step because its half-cycle is 500 ms, so it catches up in ms; the fine step needs its edges) → TM2 fine step → arm SDP1 last. Still
 prove both from the RF after a boot. ⚠ `After=bbg-startup.service` only ORDERS bbgld; if bbg-startup REFUSES or fails,
 bbgld still starts and sits in the same deadlock, only now with a logged reason (`~/bbg-startup.log`). The better fix is
 bbgld establishing the pins in STARTING (HAT item 6, "node boot").
