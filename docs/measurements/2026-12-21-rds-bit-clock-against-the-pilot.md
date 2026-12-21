@@ -152,8 +152,9 @@ encoder's and the receiver's filtering of the 57 kHz band against the pilot, so 
     - MadHat's strong even harmonics at 30 MHz, −12.5 dB against −33 dB on NewHat, cap the 64 kHz score near 11.7 dB.
       That would be δ ≈ 2.5 ns [D], comb or path not yet separated. Only about 1 dB of it follows SDP0's state. It is not
       the PEROUT sideband ladder and not the tuner's image.
-    - In 060715 and 061225 the 16 kHz rival rose from its usual 4.3–4.8 dB to 8.4–10.1 dB, with the line levels unchanged
-      to 0.2 dB, origin open. 061225 fell short; 060715 cleared by about 0.1 dB.
+    - For about 26 minutes, 06:07–06:33Z, the 16 kHz rival rose from its night median of 4.65 dB, with the line levels
+      unchanged to 0.2 dB (origin open). It peaked at 9.6–10.1 dB in 061225 and decayed through 7.1–7.7 dB by 063305.
+      061225 fell short. The five captures around it cleared by only 0.03–1.06 dB [M, registered solves].
   - Caleb's wms fix (hub `bugfix/wms-proof-rival-parity`, under review) judges only rivals whose grid cannot hold the
     comb's own lines, so 16 kHz is recorded but not judged. It passes 061225's three Q proofs at about 10.6 dB margin
     (Caleb, proof only). Tonight's analysis stays on the registered wms, so 061225 counts as a refusal.
