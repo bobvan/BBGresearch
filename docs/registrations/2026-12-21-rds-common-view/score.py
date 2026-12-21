@@ -34,6 +34,13 @@ def main(a_path, b_path, fine=False):
         ok = all(abs(x) <= 0.1 for x in qs); p3 &= ok
         print(f"  P3 {pi}: quarter medians minus the window's: {[rnd(x) for x in qs]} ms -> {'ok' if ok else 'MOVES'}")
     print(f"P3 stability (each quarter within 0.1 ms): {'PASS' if p3 else 'FAIL'}")
+    # REPORT, not a pass mark: the residuals split by the watermark's fine-time source at the two marks
+    by_src = {}
+    for k, a, b in rows:
+        r = (a["mark_phc_ns"] - b["mark_phc_ns"]) / 1e6 - s["stations"][k[0]]["median_ms"]
+        by_src.setdefault((str(a.get("fine_time_source")), str(b.get("fine_time_source"))), []).append(r)
+    for src, r in sorted(by_src.items()):
+        print(f"  by fine-time source (MadHat, NewHat) {src}: n {len(r)}, residual median {np.median(r):+.4f} ms, robust sd {cv.robust_sd(r):.4f} ms")
     big = [(k, round(r, 3)) for k, a, b in rows for r in [(a["mark_phc_ns"] - b["mark_phc_ns"]) / 1e6 - s["stations"][k[0]]["median_ms"]] if abs(r) > 5.0]
     print(f"P4 outliers (no residual > 5 ms): {'PASS' if not big else 'FAIL'} ({len(big)}){'' if not big else ': ' + str(big[:10])}")
 

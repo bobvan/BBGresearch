@@ -70,18 +70,27 @@ def decim_for(fs, target=CH_RATE_HZ):
     return max(1, int(round(float(fs) / target)))
 
 
-def fm_stations(x, fs, fc, grid="us", min_db=MIN_LEVEL_DB):
-    """[(f_hz, level_db)] for grid channels inside the band whose +-80 kHz power over the band's median bin is >= min_db."""
+def channel_levels(x, fs, fc, grid="us", chans=None):
+    """[(f_hz, level_db)] for every grid channel (or each of `chans`) inside the band: the MEDIAN bin within +-60 kHz over the
+    band's median bin.  A MEDIAN, not a mean (2026-12-21): a strong comb puts narrow lines every 64 kHz, and a window MEAN over
+    them read +27 dB at every empty channel of a simulated capture; an FM station fills the window and a comb does not
+    (CLAUDE.md: score a grid with a median)."""
     from scipy.signal import welch
     f, p = welch(x, fs=fs, nperseg=4096, return_onesided=False, detrend=False)
     f = np.fft.fftshift(f) + fc; p = np.fft.fftshift(p); med = np.median(p); lo, hi, st = GRID[grid]; out = []
-    for ch in np.arange(lo, hi + st / 2, st):
+    for ch in (np.arange(lo, hi + st / 2, st) if chans is None else chans):
         if abs(ch - fc) > fs / 2 - BAND_MARGIN_HZ: continue
-        m = np.abs(f - ch) <= 80e3
+        m = np.abs(f - ch) <= 60e3
         if not m.any(): continue
-        lvl = 10 * np.log10(np.mean(p[m]) / med + 1e-30)
-        if lvl >= min_db: out.append((float(round(ch)), round(float(lvl), 1)))
+        out.append((float(round(ch)), round(float(10 * np.log10(np.median(p[m]) / med + 1e-30)), 1)))
     return out
+
+
+def fm_stations(x, fs, fc, grid="us", min_db=MIN_LEVEL_DB):
+    """The grid channels at or above min_db (channel_levels).  For exploration only: from a 0.44 s look, stations 15-20 dB up
+    come and go (MEASURED 2026-12-21 on six kept track captures: 91.5 missed in one of three, by the mean finder as by this
+    one), so a deployment names its stations (--stations), which are decoded whatever their level."""
+    return [(f, l) for f, l in channel_levels(x, fs, fc, grid) if l >= min_db]
 
 
 def lpf(x, cutoff, fs, ntap=255):
@@ -149,7 +158,8 @@ def verdict_code(rec):
 # ------------------------------------------------------------------------------------------------------ the arm
 def process_capture(cap, producer, obs_log, send, t_of=None, grid="us", only=None):
     """-> list of observations written.  t_of is wms.t_of unless a selftest passes its own; only: station frequencies (Hz) to
-    decode, None for every station found (a decode is about 15 s per station per 25 s of a 2.4 MS/s raw on gt, more on a Pi)."""
+    decode WHATEVER their level, None for every station the finder reports at >= MIN_LEVEL_DB (a decode is about 15 s per station
+    per 25 s of a 2.4 MS/s raw on gt, more on a Pi)."""
     t_of = t_of or _wms.t_of
     mm, side = _wms.load_capture(cap["iq"], cap["meta"])
     rec_local = {"capture_id": side.get("capture_id"), "item": cap.get("item"), "t": time.time(), "versions": {"arm": VERSION, "wms": _wms.VERSION}}
@@ -171,8 +181,9 @@ def process_capture(cap, producer, obs_log, send, t_of=None, grid="us", only=Non
     fs = float(side["rate_hz"]); D = decim_for(fs); fs_ch = fs / D; dev = str(rec.get("device") or side.get("device") or ""); out = []
     for seg in fsegs:
         a, b = int(seg["start"]) + int(_wms.SETTLE_S * fs), int(seg["end"]); fc = float(seg["fc_hz"])
-        stations = fm_stations(_wms.iq(mm, a, min(b, a + (1 << 20))), fs, fc, grid=grid)
-        if only: stations = [(st, lvl) for st, lvl in stations if any(abs(st - f) < 1e3 for f in only)]
+        look = _wms.iq(mm, a, min(b, a + (1 << 20)))
+        stations = channel_levels(look, fs, fc, grid=grid, chans=only) if only else fm_stations(look, fs, fc, grid=grid)
+        del look                                     # named stations are decoded whatever their level: the checkwords guard a decode
         st_recs = []
         for st, lvl in sorted(stations, key=lambda t: -t[1]):
             ok, g = mem_gate(MEM_NEED_GB, f"before {st / 1e6:.1f} MHz")
@@ -335,7 +346,7 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--sock", default="/run/bbgld/bbgad.sock"); ap.add_argument("--producer", default=socket.gethostname())
     ap.add_argument("--obs-log", default=None); ap.add_argument("--items", default="rds", help="comma-separated item-id prefixes")
-    ap.add_argument("--stations", default=None, help="comma-separated MHz to decode (default: every station found)")
+    ap.add_argument("--stations", default=None, help="comma-separated MHz to decode whatever their level (default: every station the finder reports)")
     ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args()
     if a.selftest: selftest(); sys.exit(0)

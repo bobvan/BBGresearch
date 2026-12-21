@@ -89,7 +89,10 @@ common view is measured.
 - **Input:** bbgld's capture events for chosen items (`--items`, default `rds`), with the HD arm's rules: one event per raw,
   refuse a capture that spans a PHC slew or step, refuse without a PASSING watermark solution (shared with the other arms,
   one solve per capture), a memory gate.
-- **Per FM-band excursion:** stations found on the US FM grid at least 15 dB over the band's median; each channelized to
+- **Per FM-band excursion:** the stations named by `--stations`, decoded whatever their level (the checkwords guard a decode;
+  stations 15–20 dB up came and went from a 0.44 s look on the kept track, 91.5 in one capture of three), or without the
+  option every channel whose median bin within ±60 kHz is 15 dB over the band's median (a median, so comb lines do not pass
+  for stations); each channelized to
   about 300 kS/s by integer decimation (so channel sample j is input sample j·D exactly), FM-demodulated, the pilot tracked,
   the RDS demodulated with the pilot's phase ×3, a biphase matched filter on a 1/64-bit phase grid, block sync by checkword
   (`tools/rdsct.py`'s decoder), clock-time groups decoded.
@@ -104,6 +107,11 @@ common view is measured.
   - **Selftest:** the chunked channelizer equals a whole-array one, and a step at a known input sample lands within one
     sample. Then, end to end through a fake capture (a synthetic station with a group per minute), every group end lands
     within 30 µs of the truth (+15 µs on both, the phase grid). The refusals each fire and write nothing.
+  - **Through a real watermark solve [M, simulated capture]:** `tools/rds_wms_check.py --selftest` puts the synthetic
+    station into wms's own simulated one-stream u8 capture (2.4 MS/s, Q 2 s / X 8 s / Q 2 s, the RTL retune slip): wms
+    PASSES, the X rides the bridge, and the group end lands 27 µs from the simulator's truth, with t_of and the straight
+    count agreeing to 0.04 µs. Run on a kept real capture, the same tool is the check to repeat after any change to wms or to
+    the arm's timing path (Caleb's rule for wms's callers).
   - **On real data [M]:** the arm's chain against `rdsct.py` on the 36 kept captures of the 26 h track (TimeHat, BBG1,
     2.4 MS/s, 130 s each, read in place), on the same sample-time line, so a difference is the two chains'. 82 clock-time
     groups were found by both, and their ends agree to a median of +1.7 µs (range −11.7 to +15.0 µs, sd 8.5 µs; the two

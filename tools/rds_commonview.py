@@ -2,15 +2,16 @@
 """Common view of RDS clock-time groups between two bbgad@rds observation logs (Survey, 2026-12-21; design:
 docs/design/rds-common-view-anchor.md).
 
-Pairs the SAME emission seen at two receivers -- same PI, same stated MJD/hour/minute, same copy index -- and reports, per
+Pairs the SAME emission seen at two receivers -- same SigClock (PI on one frequency), same stated MJD/hour/minute, same copy
+index -- and reports, per
 station and pooled, the difference of the two marks: d = mark(A) - mark(B).  d is the two PHC clocks' difference plus the two
 propagation paths' difference plus the two chains' delays; the station's error, its encoder's sawtooth and its late groups
 cancel because they are in the emission.  On two GNSS-locked observers the clocks agree, so the SCATTER of d about each
 station's own median is the common-view precision.
 
 PRIVACY.  d itself is a between-site difference (delay class): by default the median and range are printed ROUNDED TO 0.1 ms
-(docs/reference/site-privacy-and-rounding.md) and only the scatter, counts and outliers at full resolution.  --fine prints
-everything, for NOTES only.
+(docs/reference/site-privacy-and-rounding.md) and only the scatter, counts and outliers (residuals about the station's
+median) at full resolution; no per-pair d and no per-host lateness is printed.  --fine prints everything, for NOTES only.
 
     rds_commonview.py A.jsonl B.jsonl [--fine] [--json out.json]
     rds_commonview.py --selftest
@@ -30,7 +31,8 @@ def load(path):
         if o.get("wms_verdict") != 0 or o.get("mark_phc_ns") is None: continue
         ct = o.get("ct") or {}
         if ct.get("invalid") or ct.get("minute") is None: continue
-        key = (o["pi"], ct.get("mjd"), ct.get("hour"), ct.get("minute"), int(o.get("copy", 0)))
+        sig = o.get("sigclock") or f"rds:{o['pi']}@{(o.get('freq_hz') or 0) / 1e6:.1f}"
+        key = (sig, ct.get("mjd"), ct.get("hour"), ct.get("minute"), int(o.get("copy", 0)))
         out.setdefault(key, []).append(o)
     return out
 
@@ -98,14 +100,14 @@ def selftest():
         hb.write(json.dumps({"pi": "1234", "ct": {"mjd": 61390, "hour": 0, "minute": 6}, "copy": 0, "wms_verdict": 1, "mark_phc_ns": 0}) + "\n")
     A, B = load(fa), load(fb); rows, dup = pair(A, B); s = summarize(rows, fine=True)
     for pi in ("1234", "4321"):
-        v = s["stations"][pi]; want = (clock_ns + path[pi]) / 1e6
+        v = s["stations"][f"rds:{pi}@0.0"]; want = (clock_ns + path[pi]) / 1e6
         assert v["n"] == 39 + 6 - (1 if 5 % 7 == 0 else 0), v["n"]       # 40 minutes, copies at m % 7 == 0, minute 5 missing in B
         assert abs(v["median_ms"] - want) < 0.15, (v["median_ms"], want)
         assert 0.15 < v["robust_sd_ms"] / np.sqrt(2) < 0.3, v["robust_sd_ms"]      # two receivers' 0.2 ms each, in quadrature
-    assert s["stations"]["1234"]["n"] == s["stations"]["4321"]["n"] and dup == 0
+    assert s["stations"]["rds:1234@0.0"]["n"] == s["stations"]["rds:4321@0.0"]["n"] and dup == 0
     # the FAIL verdict in B was not loaded (it would have paired minute 6 a second time or added a key)
     assert all(o["wms_verdict"] == 0 for v in B.values() for o in v)
-    coarse = summarize(rows); assert coarse["stations"]["1234"]["median_ms"] == round(coarse["stations"]["1234"]["median_ms"], 1)
+    coarse = summarize(rows); assert coarse["stations"]["rds:1234@0.0"]["median_ms"] == round(coarse["stations"]["rds:1234@0.0"]["median_ms"], 1)
     for f in (fa, fb): os.remove(f)
     os.rmdir(wd)
     print(f"rds_commonview selftest OK: the station's sawtooth and late groups cancel; medians recover the clock + path to 0.15 ms; "
