@@ -127,7 +127,8 @@ time. Episode = bootstrap-fit residual over 80 ns; usual = under 45 ns.*
 in the PHC, the driver or the watermark. One candidate [A]: a second arrival of the signal, a reflection or another
 emitter, close to the direct one in strength at the roof dipole, so that the detector's pick moves between the two from
 one bootstrap to the next. A residual of 125 ns rms needs the two to be at least 250 ns (about 75 m of path) apart.
-MadHat's directional DB8e would reject such an arrival; evening propagation could set when the two are close in strength.
+MadHat receives RF12 on a different antenna (the DB8e, used out of its rated 470–608 MHz band at 207 MHz, pattern
+unmeasured there), so its absence on MadHat is consistent with a second arrival but does not test it [A].
 
 ## What it costs, bounded
 
@@ -162,8 +163,12 @@ records: the comb's fit residuals were already kept and show no difference, and 
 episode, so holding E would not discriminate and needs no change to TimeHat's steering. **The next test** reads the
 bootstraps themselves: have the ATSC 3.0 arm record each bootstrap's residual and correlation quality beside its fit (about
 40 pairs of numbers per capture), or keep one episode capture's RF12 segment raw. Two-valued residuals with a fixed
-separation would mean two arrivals; a spread would point to the detector. Either is a code or retention change, so it goes
-by review, and nothing on the bench changes.
+separation would mean two arrivals. A spread fits either diffuse multipath (several arrivals) or the detector, so log
+beside each residual its correlation peak's width or second-peak ratio (the lead): a detector fault shows with a clean
+single peak, multipath with a broadened or split one. Either is a code or retention change, so it goes
+by review, and nothing on the bench changes. The per-bootstrap logging is the lead's (bbgad_atsc3), queued; deploying it
+needs Bob's go like any host update. A raw segment is best copied off the host from the RAM spool rather than written to
+TimeHat's SD card (about 240 MB for the 10 s RF12 segment; see the SD write budget).
 
 ## Evidence
 
