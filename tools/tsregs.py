@@ -36,6 +36,11 @@ def decode(r, show_target=False):
     tssdp, aux, tsim = r["TSSDP"], r["TSAUXC"], r["TSIM"]
     out.append(f"TSAUXC 0x{aux:08x}: EN_TT0={aux & 1} EN_TT1={aux >> 1 & 1} EN_CLK0={aux >> 2 & 1} EN_CLK1={aux >> 5 & 1} "
                f"ST0={aux >> 4 & 1} ST1={aux >> 7 & 1} EN_TS0={aux >> 8 & 1} EN_TS1={aux >> 10 & 1} PLSG={aux >> 17 & 1}")
+    out.append(f"       AUTT0={aux >> 9 & 1} AUTT1={aux >> 11 & 1} (bits 9/11: an aux timestamp latched and NOT yet read; the register locks until AUXSTMPLn/Hn is read)")
+    for n in (0, 1):
+        if aux >> (9 + 2 * n) & 1:
+            out.append(f"       ** AUTT{n} SET: EXTTS channel {n} holds an UNREAD timestamp; if it is still set on a read seconds "
+                       f"later, that channel captures nothing new (seen on TimeHat's dead interrupt, 2026-12-21) **")
     out.append("       (ST0/ST1 are bits 4/7: igb sets EN_CLKn|STn for a clock output and EN_TTn alone for target time; reserved in datasheet v3.7)")
     out.append(f"TSIM   0x{tsim:08x}: " + " ".join(f"{n}={tsim >> i & 1}" for i, n in enumerate(TSIM_BITS)))
     out.append(f"TSSDP  0x{tssdp:08x}")
@@ -66,7 +71,11 @@ def decode(r, show_target=False):
             extra = f"TSIM.TT{k}={tt_irq} (expected 1 for target time)"
         th, tl = r["TRGTTIMH" + k], r["TRGTTIML" + k] & 0x3FFFFFFF
         extra += (f"; target {th}.{tl:09d}" if show_target else f"; target {'nonzero' if (th or tl) else 'zero'}")
-        warn = "" if live else "  ** source NOT enabled in TSAUXC: if wms sees this pin's output, this read is WRONG **"
+        if live: warn = ""
+        elif src.startswith("Target"):
+            warn = (f"  ** EN_TT{k} CLEAR: target time fired and was NOT re-armed (the driver re-arms it in the interrupt), "
+                    f"so this pin's output is STOPPED, unless this read fell in the microseconds between a toggle and its service **")
+        else: warn = "  ** source NOT enabled in TSAUXC: if wms sees this pin's output, this read is WRONG **"
         out.append(f"  SDP{sdp}: {src} -> {mode}; {extra}{warn}")
     return out
 
@@ -123,9 +132,13 @@ def selftest():
     t2 = "\n".join(decode(dict(r, TSSDP=(1 << 8), TSAUXC=1, TSIM=1 << 3))); print(t2)
     assert "SDP0: TargetTime0 -> TARGET TIME" in t2 and "TSIM.TT0=1 (expected 1" in t2
     # a routed but disabled source is flagged as a possible MISREAD
-    assert "this read is WRONG" in "\n".join(decode(dict(r, TSAUXC=0)))
+    assert "this read is WRONG" in "\n".join(decode(dict(r, TSAUXC=0)))          # a FreqClock source disabled: a misread
     # the SDP3 field position (SEL 16:15, EN 17)
     assert "SDP3: FreqClock1" in "\n".join(decode(dict(r, TSSDP=(1 << 17) | (3 << 15))))
+    # the dead-interrupt signature (TimeHat 2026-12-21: TSAUXC 0x3a0): AUTT0 latched, EN_TT0 clear
+    t3 = "\n".join(decode(dict(r, TSSDP=(1 << 8) | (1 << 17) | (3 << 15), TSAUXC=0x3a0, TSIM=0x2a))); print(t3)
+    assert "AUTT0=1 AUTT1=0" in t3 and "AUTT0 SET" in t3 and "EN_TT0 CLEAR" in t3 and "this read is WRONG" not in t3
+    assert "AUTT0 SET" not in "\n".join(decode(r))
     print("tsregs selftest OK")
 
 
