@@ -188,8 +188,13 @@ whatever their level (amendment 4):
   - Receiver gain does not help: at 101.4 a 10.4 dB gain step moved the stations and the floor together, so the floor
     arrives with the signal.
   - At FoB0 the feed is the limit. BBG2 sits behind two Wilkinson splits on the watermarked feed it shares with NANO1 and
-    the Airspy R2 (FoB0's RF topology as of 2026-12-18). I have not checked which antenna is on it or what it delivers at FM.
-  - The test is an FM-capable antenna on a watermarked feed at FoB0.
+    the Airspy R2 (FoB0's RF topology as of 2026-12-18). ~~I have not checked which antenna is on it or what it delivers at
+    FM.~~
+    - ⚠ **ADDED 2026-12-21 (Bob):** MadHat has one antenna port, every feed on it is watermarked, and that night it was
+      driven from the DB8e through the CM-3424.
+    - The DB8e is a UHF array, 470–608 MHz by its vendor (GLOSSARY), so FM reached BBG2 well outside its design band. That
+      accounts for the stations sitting 7–11 dB over the floor [D].
+  - The test is an FM-capable antenna on that port (Bob offers the vertical VHF dipole).
 
 ### P1, P2 per site
 
