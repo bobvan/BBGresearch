@@ -63,7 +63,7 @@ def selftest():
     """Fire the check once through a REAL wms.solve: wms's own simulator (a u8 one-stream capture at 2.4 MS/s, Q 30.048 MHz 2 s /
     X 101.5 MHz 8 s / Q2 2 s, comb and PPS on the tick grid, the RTL retune slip, host NewHat) with rdsct's synthetic FM station
     added inside the X.  Requires: the record a PASS, one clock-time group found, t_of and t_of_count agreeing to 1 us, and the
-    group END within 30 us of the simulator's PHC truth at the sample where the group was placed (the arm's own selftest uses a
+    group END within 10 us of the simulator's PHC truth at the sample where the group was placed (the arm's own selftest uses a
     linear t_of; this is the arm through the real one).  Takes about a minute on gt."""
     import numpy as np, wms, rdsct
     fs = 2.4e6; fx = 101.5e6
@@ -92,9 +92,9 @@ def selftest():
     n_end = s0 + (tr[0]["t_end"] - t0) * fs                                  # RECORDED sample where the group was put to end
     wt, ft = truth(n_end); o = out[0]
     err_us = ((o["mark_phc_ns"] - int(wt) * 10 ** 9) - float(ft) * 1e9) / 1e3
-    assert abs(err_us) < 30.0, err_us
+    assert abs(err_us) < 10.0, err_us
     print(f"rds_wms_check selftest OK: through a real wms.solve ({out[0].get('fine_time_source')} at the X), one group, "
-          f"t_of = t_of_count to 1 us, group end {err_us:+.1f} us from the simulator's truth (30 us allowed)")
+          f"t_of = t_of_count to 1 us, group end {err_us:+.1f} us from the simulator's truth (10 us allowed)")
     return 0
 
 

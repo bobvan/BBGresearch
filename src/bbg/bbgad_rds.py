@@ -33,7 +33,7 @@ import wms as _wms
 from bbgad_hdradio import core_version_tag, site_const_version, shared_wms_record, mem_gate, WMS_SOLVE_GB
 
 # VERSION bump rule (the lead, 2026-12-18): bump when the TIME an observation receives or its IDENTITY could change.
-VERSION = "2026-12-21-cv1"
+VERSION = "2026-12-21-cv2"   # cv2: marks 20 us earlier (the cumsum half sample); pilot chain
 ARM_NAME = "rds"
 CORE_VERSION = core_version_tag("rd", VERSION, _wms.VERSION)
 CHAIN_ID = "rdsch1"                 # integer decimation to ~300 kS/s, discriminator, pilot x3 mix, biphase matched filter
@@ -131,13 +131,19 @@ def decode_rds(y, fs_ch):
     d = (yv > 0).astype(np.uint8); bits = d[1:] ^ d[:-1]; centres = c[1:]
     q = float(np.median(np.abs(yv)) / (np.std(yv[np.abs(yv) < np.median(np.abs(yv))]) + 1e-12))
     groups = rdsct.groups_from_bits(bits)
-    # bit k's END in fs3 samples is centres[k] + T/2; a fs3 sample j is channel time j * D3 + 0.5 (the MPX half sample)
-    bit_end_ch = lambda k: (centres[k] + half) * D3 + 0.5
+    # bit k's END in fs3 samples is centres[k] + T/2; a fs3 sample j is channel time j * D3 + 0.5 (the MPX half sample).
+    # CORRECTED 2026-12-21 (cv2): the matched filter integrates r through its cumulative sum, which spreads sample j over
+    # [j, j+1), so a position x on that axis is fs3 time x - 0.5.  Without the -0.5 every mark was half an fs3 sample late
+    # (D3/2 channel samples, 20 us at 2.4 MS/s): the +15 us the e2e selftest showed and the +27 us through a real wms solve,
+    # first read as the 1/64-bit phase grid.  Found by the pilot chain's known-truth test (Psi 0.38 pilot cycles off).
+    bit_end_ch = lambda k: (centres[k] + half - 0.5) * D3 + 0.5
     return {"bits": bits, "groups": groups, "bit_end_ch": bit_end_ch, "pilot_hz": f_pilot, "pilot_amp_hz": pil_amp,
             "bit_quality": q, "bit_phase": float(frac), "T_bit_ch": T * D3,
             # for pilot_chain: the pilot's residual phase at mpx index j*D2, and the demodulated RDS (complex, pilot-corrected; r is
             # its real part after `rot`) at fs3 sample j = channel time j*D3 + 0.5
-            "pilot_p": p.astype(np.float64), "D2": D2, "bb": bb.astype(np.complex64), "rot": float(rot), "D3": D3, "fs_ch": fs_ch}
+            "pilot_p": p.astype(np.float64), "D2": D2, "bb": bb.astype(np.complex64), "rot": float(rot), "D3": D3, "fs_ch": fs_ch,
+            # for the data-aided bit timing: r's cumulative sum, every grid bit centre (fs3 samples) and its decided symbol sign
+            "r_cs": cs, "c_all": c, "a_all": np.sign(yv).astype(np.float64), "T3": T}
 
 
 # ------------------------------------------------------------------------------------------------- the pilot chain [A, to test]
@@ -152,6 +158,35 @@ def pilot_phase_cyc(dec, s):
     k = np.asarray(s, dtype=np.float64) - 0.5
     ph = np.interp(k, np.arange(p.size) * D2, p) + 2 * np.pi * 19000.0 * k / fs_ch
     return np.mod(ph / (2 * np.pi), 1.0)
+
+
+def bit_boundary_mf(dec, s, half_s=PILOT_BLOCK_S / 2, it_max=8):
+    """Data-aided bit timing in a block centred at channel sample s (2026-12-21, after the bit LINE proved too weak on real
+    stations: line strength 0.04-0.05 against 0.17 on the synthetic, Psi sd 0.36-0.45 cycles per block on the track).  The
+    decided symbols a_k (decode_rds's grid matched filter) weight the biphase matched filter at a continuous offset tau,
+    Y(tau) = sum a_k [S(c_k + tau - T/2, c_k + tau) - S(c_k + tau, c_k + tau + T/2)], and tau is refined by a parabola through
+    Y at tau and tau +- T/32, re-centred until the vertex stays put, so the three points end symmetric about it (no
+    interpolation bias for a pulse symmetric about the bit centre).  -> (psi_b, n_bits, Y_norm): the bit clock's phase at s in
+    cycles of f_pilot/16, 0 at a bit BOUNDARY (the matched filter's centre is mid-bit, the boundary half a bit before it)."""
+    fs_ch, D3, cs, c, a, T = dec["fs_ch"], dec["D3"], dec["r_cs"], dec["c_all"], dec["a_all"], dec["T3"]
+    ax = np.arange(cs.size, dtype=np.float64); h = T / 2
+    lo3, hi3 = (s - half_s * fs_ch - 0.5) / D3, (s + half_s * fs_ch - 0.5) / D3
+    k = np.nonzero((c - h >= max(lo3, 1.0)) & (c + h <= min(hi3, cs.size - 2.0)))[0]
+    if k.size < 64: return None, int(k.size), None
+    ck, ak = c[k], a[k]
+    def Y(tau):
+        x = ck + tau; S = lambda u: np.interp(u, ax, cs)
+        return float(np.sum(ak * ((S(x) - S(x - h)) - (S(x + h) - S(x)))))
+    tau, d = 0.0, T / 32
+    for _ in range(it_max):
+        ym, y0, yp = Y(tau - d), Y(tau), Y(tau + d); den = ym - 2 * y0 + yp
+        if den >= 0: break                                                    # not a maximum: leave tau
+        step = float(np.clip(0.5 * d * (ym - yp) / den, -d, d)); tau += step
+        if abs(step) < 1e-4: break
+    t_boundary_ch = (ck[0] + tau - h - 0.5) * D3 + 0.5                        # bit k[0]'s START, channel samples (-0.5: the cumsum axis)
+    fb0 = dec["pilot_hz"] / 16.0
+    psi_b = float(np.mod(fb0 * (s - t_boundary_ch) / fs_ch, 1.0))
+    return psi_b, int(k.size), float(Y(tau) / (k.size * T))
 
 
 def pilot_chain(dec, centres_ch, half_s=PILOT_BLOCK_S / 2):
@@ -180,7 +215,9 @@ def pilot_chain(dec, centres_ch, half_s=PILOT_BLOCK_S / 2):
         psi_b = float(np.mod(np.angle(X) / (2 * np.pi), 1.0))                  # the line's phase AT the centre (t = 0)
         psi_p = float(pilot_phase_cyc(dec, s))
         z = bb[lo:hi].astype(np.complex128)
-        out.append({"s": float(s), "psi_p": psi_p, "psi_b": psi_b, "Psi": float(np.mod(psi_p - 16.0 * psi_b, 1.0)),
+        pb_mf, nb_mf, ymf = bit_boundary_mf(dec, s, half_s)
+        out.append({"s": float(s), "psi_p": psi_p, "psi_b_line": psi_b, "Psi_line": float(np.mod(psi_p - 16.0 * psi_b, 1.0)),
+                    "psi_b": pb_mf, "Psi": (None if pb_mf is None else float(np.mod(psi_p - 16.0 * pb_mf, 1.0))), "mf_y": ymf, "mf_bits": nb_mf,
                     "line_q": float(abs(X) / (np.sum(w * np.abs(seg)) + 1e-30)), "rot57": float(0.5 * np.angle(np.sum(z * z))),
                     "n_bits": float((hi - lo) * D3 / fs_ch * fb0)})
     return out
@@ -197,16 +234,19 @@ def circ(v, period=1.0):
 def chain_summary(blocks, fs_ch, fb0):
     """Per station-segment: the bit clock's rate against f_pilot/16 (ppm, from the slope of the bit line's phase across blocks,
     unwrapped), Psi's circular mean and sd (cycles), rot57's sd (radians, on the doubled angle), and the block count."""
-    b = [x for x in blocks if x is not None]
+    b = [x for x in blocks if x is not None and x.get("psi_b") is not None]
     if len(b) < 3: return {"n": len(b)}
     # psi_b is the line's ABSOLUTE phase at each centre, which advances f_b0 x (block spacing) cycles between blocks (593.75 per
     # 0.5 s); remove that advance before unwrapping, or the residual 0.75 cycle per block reads as a -418 ppm rate (tried 12-21)
     t = np.array([x["s"] for x in b]) / fs_ch
     th = np.unwrap(2 * np.pi * np.mod(np.array([x["psi_b"] for x in b]) - fb0 * t, 1.0))
     slope = np.polyfit(t, th, 1)[0] / (2 * np.pi)                             # Hz: f_b - f_pilot/16
-    Pm, Ps = circ([x["Psi"] for x in b]); rm, rs = circ([x["rot57"] for x in b], period=np.pi)
+    thl = np.unwrap(2 * np.pi * np.mod(np.array([x["psi_b_line"] for x in b]) - fb0 * t, 1.0))
+    slope_l = np.polyfit(t, thl, 1)[0] / (2 * np.pi)
+    Pm, Ps = circ([x["Psi"] for x in b]); Plm, Pls = circ([x["Psi_line"] for x in b]); rm, rs = circ([x["rot57"] for x in b], period=np.pi)
     return {"n": len(b), "bit_vs_pilot16_ppm": float(slope / fb0 * 1e6), "Psi_mean": Pm, "Psi_sd": Ps, "rot57_sd_rad": rs,
-            "line_q_median": float(np.median([x["line_q"] for x in b]))}
+            "bit_vs_pilot16_ppm_line": float(slope_l / fb0 * 1e6), "Psi_line_mean": Plm, "Psi_line_sd": Pls,
+            "line_q_median": float(np.median([x["line_q"] for x in b])), "mf_y_median": float(np.median([x["mf_y"] for x in b]))}
 
 
 
@@ -347,7 +387,7 @@ def _chain_selftest():
 def _e2e_selftest():
     """End to end through a FAKE capture: rdsct's synthetic FM station (RDS, a 4A group per minute whose END is ct_error after the
     minute) as a u8 raw with one X segment, a sidecar whose 'wms' is a PASS, and a linear t_of with a known PHC epoch.  Every
-    clock-time group must be found, with its stated minute, its copy index and its group END to within 30 us of the truth.  Then the
+    clock-time group must be found, with its stated minute, its copy index and its group END to within 8 us of the truth (half the 13 us grid step plus margin; 30 us hid a 20 us slip until cv2).  Then the
     refusals: a slewed capture, a failed watermark, no FM-band segment; and the dedupe."""
     import rdsct
     fs = 2.4e6; ct_err = 0.0371
@@ -377,7 +417,7 @@ def _e2e_selftest():
         late_true = tr["t_end"] - tr["utc_unix"]; res_us = (o["lateness_s"] - late_true) * 1e6
         print(f"  synthetic CT {time.strftime('%H:%M', time.gmtime(o['ct']['utc_unix']))}: lateness {o['lateness_s'] * 1e3:+.3f} ms "
               f"(true {late_true * 1e3:+.3f}; residual {res_us:+.1f} us), bitq {o['bit_quality']}", flush=True)
-        assert abs(res_us) < 30.0, res_us                    # the 1/64-bit phase grid is 13 us
+        assert abs(res_us) < 8.0, res_us                     # the 1/64-bit phase grid is 13 us: +-6.6 us at worst
     lines = open(obs_log).read().splitlines(); assert len(lines) == len(got) and len(sent) == len(got)
     assert all("mark_phc_ns" in m["obs"] for m in sent), "a counted mark for bbgld carries mark_phc_ns, never z_ns"
     assert process_capture(cap, "selftest", None, None, t_of=lin_t_of, only=[90.1e6]) == [], "--stations did not filter"
@@ -401,9 +441,14 @@ def _e2e_selftest():
     perr_ns = max(abs(e) for e in perr) / fpt * 1e9
     # Psi's per-block sd is the bit line's noise x 16 (0.04 cycles = 2.2 us at 0.5 s blocks here): far inside the half pilot
     # cycle (26 us) that choosing a pilot cycle needs; its MEAN over a capture is good to sd / sqrt(n)
-    assert sm["n"] >= 120 and abs(sm["bit_vs_pilot16_ppm"]) < 0.5 and sm["Psi_sd"] < 0.08 and abs(dP) < 0.02 and perr_ns < 50.0, (sm, dP, perr_ns)
+    # tight on purpose: Psi is the data-aided estimator's (0.0026 cycles sd here); 0.005 cycles is 0.26 us, so a slip of even a
+    # tenth of an fs3 sample (4 us = 0.08 cycles) fails it.  The bit LINE stays as a decision-free cross-check, looser
+    dPl = (sm["Psi_line_mean"] - psi_true + 0.5) % 1.0 - 0.5
+    assert sm["n"] >= 120 and abs(sm["bit_vs_pilot16_ppm"]) < 0.05 and sm["Psi_sd"] < 0.01 and abs(dP) < 0.005 and perr_ns < 50.0, (sm, dP, perr_ns)
+    assert abs(dPl) < 0.03 and abs(sm["bit_vs_pilot16_ppm_line"]) < 0.5, (sm, dPl)
     print(f"  pilot chain: {sm['n']} blocks of {PILOT_BLOCK_S} s, bit clock vs pilot/16 {sm['bit_vs_pilot16_ppm']:+.4f} ppm, Psi "
-          f"{sm['Psi_mean']:.4f} (truth {psi_true:.4f}) sd {sm['Psi_sd']:.4f} cycles, line q {sm['line_q_median']:.2f}, pilot phase "
+          f"{sm['Psi_mean']:.4f} (truth {psi_true:.4f}) sd {sm['Psi_sd']:.4f} cycles (bit line: Psi {sm['Psi_line_mean']:.4f} sd "
+          f"{sm['Psi_line_sd']:.4f}), line q {sm['line_q_median']:.2f}, pilot phase "
           f"vs truth within {perr_ns:.1f} ns")
     # refusals
     n0 = len(open(obs_log + ".records.jsonl").read().splitlines())
@@ -420,7 +465,7 @@ def _e2e_selftest():
     assert wanted(cap, ["rds"], seen) and not wanted(cap, ["rds"], seen) and not wanted(dict(cap, iq="other"), ["hd"], seen)
     for fn in os.listdir(wd): os.remove(os.path.join(wd, fn))
     os.rmdir(wd)
-    print(f"e2e OK: {len(got)} clock-time groups through a fake capture, each group end within 30 us of the truth; "
+    print(f"e2e OK: {len(got)} clock-time groups through a fake capture, each group end within 8 us of the truth; "
           "refusals slewed / wms / no FM segment each recorded and wrote nothing; dedupe and item filter", flush=True)
 
 
