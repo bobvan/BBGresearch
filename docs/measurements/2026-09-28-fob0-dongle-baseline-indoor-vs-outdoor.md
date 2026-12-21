@@ -478,11 +478,17 @@ Floor = masked band median in the run's dB(P) units (gain recorded; comparable o
       03:40:58Z servo step, nor the 15–30 s in NONE is seen.
     - The waveform is open. What is measured is a 1.5625 MHz line family with a strong 62.5 MHz member, not the plain
       ~62.5 MHz square the [A] candidate above described.
-      - 500, 750 and 875 MHz are EVEN multiples of 62.5 MHz (8, 12, 14), and a square toggling once per 8 ns tick has
-        only odd harmonics. So the toggling was not once per tick (Caleb).
-      - Hardy's alternative [A]: odd multiples of 12.5 MHz (62.5 ± k × 25) and multiples of 125 MHz would be the 62.5 MHz
-        square mixed with the i210's 25 MHz reference, plus its SYSTIM clock leaking. Only 8 of the 17 fall in those two
-        families; the other 9 (e.g. 117.1875, 506.25, 554.6875 MHz) need the 1.5625 MHz grid.
+      - Lines on the 1.5625 MHz grid that are not multiples of 62.5 MHz (117.1875, 506.25 and 554.6875 MHz among them)
+        mean the waveform did not repeat every 16 ns, so it was not a steady once-per-tick toggle: a 640 ns pattern or a
+        modulation, open [D].
+      - The even multiples of 62.5 MHz (500, 750, 875) do not show this: any edge asymmetry at an 8 ns half-period gives
+        strong evens, and they are also multiples of 125 MHz (Caleb, corrected).
+      - Hardy's decomposition [A]: every line but one sits on a 12.5 MHz grid (10 ticks) or a 7.8125 MHz grid (16 ticks),
+        and LCM(10, 16) = 80 ticks. So the 1.5625 MHz grid may be two tick-locked processes and their products, rather
+        than one 80-tick pattern.
+        - The exception, 506.25 MHz, would be a product. It reads +32.0 dB on BBG0, mid-range among the 17 [M], so it is
+          not obviously the weakest.
+        - Comparing the two families' levels across tunes and receivers in the kept spectra would test this. Not done.
       - run5 recorded no `adj`. If the PHC was free-running, its tick and its 25 MHz reference carry one crystal error,
         so the −24 ppm cannot separate a toggle-pattern line from a reference-domain product (Hardy). A burst at a
         nonzero `adj` would.
