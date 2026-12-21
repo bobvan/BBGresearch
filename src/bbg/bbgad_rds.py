@@ -134,7 +134,81 @@ def decode_rds(y, fs_ch):
     # bit k's END in fs3 samples is centres[k] + T/2; a fs3 sample j is channel time j * D3 + 0.5 (the MPX half sample)
     bit_end_ch = lambda k: (centres[k] + half) * D3 + 0.5
     return {"bits": bits, "groups": groups, "bit_end_ch": bit_end_ch, "pilot_hz": f_pilot, "pilot_amp_hz": pil_amp,
-            "bit_quality": q, "bit_phase": float(frac), "T_bit_ch": T * D3}
+            "bit_quality": q, "bit_phase": float(frac), "T_bit_ch": T * D3,
+            # for pilot_chain: the pilot's residual phase at mpx index j*D2, and the demodulated RDS (complex, pilot-corrected; r is
+            # its real part after `rot`) at fs3 sample j = channel time j*D3 + 0.5
+            "pilot_p": p.astype(np.float64), "D2": D2, "bb": bb.astype(np.complex64), "rot": float(rot), "D3": D3, "fs_ch": fs_ch}
+
+
+# ------------------------------------------------------------------------------------------------- the pilot chain [A, to test]
+PILOT_BLOCK_S = 0.5
+
+
+def pilot_phase_cyc(dec, s):
+    """The 19 kHz pilot's phase (cycles, COSINE convention: 0 at a positive peak of the pilot in the MPX) at channel sample s
+    (continuous; channel sample j = input sample a + j*D).  mpx[k] is timed at channel k + 0.5, and zp[j] was mixed from mpx index
+    j*D2 by exp(-2j pi 19000 i / fs_ch), so the full phase at mpx index k is p(k) + 2 pi 19000 k / fs_ch."""
+    fs_ch, D2, p = dec["fs_ch"], dec["D2"], dec["pilot_p"]
+    k = np.asarray(s, dtype=np.float64) - 0.5
+    ph = np.interp(k, np.arange(p.size) * D2, p) + 2 * np.pi * 19000.0 * k / fs_ch
+    return np.mod(ph / (2 * np.pi), 1.0)
+
+
+def pilot_chain(dec, centres_ch, half_s=PILOT_BLOCK_S / 2):
+    """The RDS bit clock against the 19 kHz pilot in blocks centred at channel samples `centres_ch` (2026-12-21, Bob's go to test
+    whether the bit clock is locked to the pilot: IEC 62106 derives it as 57 kHz / 48 with 57 kHz locked to 3x the pilot, so a
+    bit should be exactly 16 pilot cycles at a fixed pilot phase).  Per block -> dict:
+      psi_p   the pilot's phase at the centre (cycles, cosine convention);
+      psi_b   the bit line's phase at the centre (cycles of f_pilot/16; 0 = a bit BOUNDARY).  The line is the f_b component of r^2:
+              a biphase symbol always dips at mid-bit and only sometimes at a boundary, so the line peaks at boundaries.  Decision-
+              free: no bit decisions enter.  r^2 is mean-removed and Hann-windowed before the sum (the mean leaks into a window
+              that is not a whole number of bits);
+      Psi     frac(psi_p - 16 psi_b): the pilot's phase at a bit boundary (cycles).  At f_b = f_pilot/16 the time terms cancel
+              identically, so Psi is CONSTANT over time if and only if the bit clock is locked to the pilot; a rate offset makes
+              it drift at 16 x the bit-clock offset;
+      line_q  the line's strength, abs(sum) / sum of the windowed r^2 deviations (0..1);
+      rot57   the 57 kHz subcarrier's residual phase against 3x the pilot (radians, mod pi): constant if the subcarrier is locked."""
+    fs_ch, D3, bb, rot = dec["fs_ch"], dec["D3"], dec["bb"], dec["rot"]
+    fb0 = dec["pilot_hz"] / 16.0; r = np.real(bb * np.exp(-1j * rot)).astype(np.float64); r2 = r * r
+    tj = (np.arange(r.size) * D3 + 0.5)                                        # channel samples
+    out = []
+    for s in np.atleast_1d(centres_ch):
+        lo = int(np.ceil((s - half_s * fs_ch - 0.5) / D3)); hi = int(np.floor((s + half_s * fs_ch - 0.5) / D3)) + 1
+        if lo < 0 or hi > r.size or hi - lo < 64: out.append(None); continue
+        seg = r2[lo:hi] - r2[lo:hi].mean(); w = np.hanning(hi - lo); t = (tj[lo:hi] - s) / fs_ch   # seconds from the centre
+        X = np.sum(w * seg * np.exp(-2j * np.pi * fb0 * t))
+        psi_b = float(np.mod(np.angle(X) / (2 * np.pi), 1.0))                  # the line's phase AT the centre (t = 0)
+        psi_p = float(pilot_phase_cyc(dec, s))
+        z = bb[lo:hi].astype(np.complex128)
+        out.append({"s": float(s), "psi_p": psi_p, "psi_b": psi_b, "Psi": float(np.mod(psi_p - 16.0 * psi_b, 1.0)),
+                    "line_q": float(abs(X) / (np.sum(w * np.abs(seg)) + 1e-30)), "rot57": float(0.5 * np.angle(np.sum(z * z))),
+                    "n_bits": float((hi - lo) * D3 / fs_ch * fb0)})
+    return out
+
+
+def circ(v, period=1.0):
+    """(circular mean, circular sd) of values on a circle of `period`, in the same units."""
+    v = np.asarray([x for x in v if x is not None], dtype=np.float64)
+    if v.size == 0: return None, None
+    z = np.exp(2j * np.pi * v / period); m = np.mean(z); R = min(1.0, abs(m))
+    return float(np.mod(np.angle(m) / (2 * np.pi) * period, period)), float(np.sqrt(max(0.0, -2 * np.log(max(R, 1e-12)))) * period / (2 * np.pi))
+
+
+def chain_summary(blocks, fs_ch, fb0):
+    """Per station-segment: the bit clock's rate against f_pilot/16 (ppm, from the slope of the bit line's phase across blocks,
+    unwrapped), Psi's circular mean and sd (cycles), rot57's sd (radians, on the doubled angle), and the block count."""
+    b = [x for x in blocks if x is not None]
+    if len(b) < 3: return {"n": len(b)}
+    # psi_b is the line's ABSOLUTE phase at each centre, which advances f_b0 x (block spacing) cycles between blocks (593.75 per
+    # 0.5 s); remove that advance before unwrapping, or the residual 0.75 cycle per block reads as a -418 ppm rate (tried 12-21)
+    t = np.array([x["s"] for x in b]) / fs_ch
+    th = np.unwrap(2 * np.pi * np.mod(np.array([x["psi_b"] for x in b]) - fb0 * t, 1.0))
+    slope = np.polyfit(t, th, 1)[0] / (2 * np.pi)                             # Hz: f_b - f_pilot/16
+    Pm, Ps = circ([x["Psi"] for x in b]); rm, rs = circ([x["rot57"] for x in b], period=np.pi)
+    return {"n": len(b), "bit_vs_pilot16_ppm": float(slope / fb0 * 1e6), "Psi_mean": Pm, "Psi_sd": Ps, "rot57_sd_rad": rs,
+            "line_q_median": float(np.median([x["line_q"] for x in b]))}
+
+
 
 
 def ct_groups(groups):
@@ -307,6 +381,30 @@ def _e2e_selftest():
     lines = open(obs_log).read().splitlines(); assert len(lines) == len(got) and len(sent) == len(got)
     assert all("mark_phc_ns" in m["obs"] for m in sent), "a counted mark for bbgld carries mark_phc_ns, never z_ns"
     assert process_capture(cap, "selftest", None, None, t_of=lin_t_of, only=[90.1e6]) == [], "--stations did not filter"
+    # the pilot chain on the same synthetic station: rdsct.synth makes the bit clock exactly 16 pilot cycles (Tb = 16 / f_pilot)
+    # with bit k starting at pilot phase 2 pi 16 k + 0.7 (SINE in the instantaneous frequency, so -pi/2 in the cosine convention),
+    # and every filter in both chains is zero-phase: so Psi must be frac((0.7 - pi/2) / 2 pi) = 0.8614 and constant, the rate 0,
+    # and the pilot's phase at each block centre must match the synthetic truth at that input sample
+    import rdsct as _r
+    mm_, side_ = _wms.load_capture(iq_path, meta); seg_ = side_["segments"][0]; a_ = int(seg_["start"]) + int(_wms.SETTLE_S * fs)
+    D_ = decim_for(fs); y_ = mix_decimate(lambda lo, hi: _wms.iq(mm_, a_ + lo, a_ + hi), int(seg_["end"]) - a_, 101.1e6 - fc, fs, D_)
+    dec_ = decode_rds(y_, fs / D_); del y_
+    cen = np.arange(1.0, 68.0, 0.5) * dec_["fs_ch"]
+    bl = pilot_chain(dec_, cen); sm = chain_summary(bl, dec_["fs_ch"], dec_["pilot_hz"] / 16)
+    psi_true = float(np.mod((0.7 - np.pi / 2) / (2 * np.pi), 1.0))
+    dP = (sm["Psi_mean"] - psi_true + 0.5) % 1.0 - 0.5
+    fpt = 19000.0 * (1 + 3e-6)
+    # rdsct.synth's phase is cumsum(fdev)/fs2 with fdev[m] taken at sample m, so the frequency between samples m-1 and m (time
+    # m - 0.5) is fdev(m): the synthetic MPX reads HALF a 240 kHz sample (2.08 us) early, in pilot and RDS alike (Psi unaffected)
+    perr = [((x["psi_p"] - np.mod((2 * np.pi * fpt * ((a_ + D_ * x["s"]) / fs + 0.5 / 240e3) + 0.7 - np.pi / 2) / (2 * np.pi), 1.0)) + 0.5) % 1.0 - 0.5
+            for x in bl if x is not None]
+    perr_ns = max(abs(e) for e in perr) / fpt * 1e9
+    # Psi's per-block sd is the bit line's noise x 16 (0.04 cycles = 2.2 us at 0.5 s blocks here): far inside the half pilot
+    # cycle (26 us) that choosing a pilot cycle needs; its MEAN over a capture is good to sd / sqrt(n)
+    assert sm["n"] >= 120 and abs(sm["bit_vs_pilot16_ppm"]) < 0.5 and sm["Psi_sd"] < 0.08 and abs(dP) < 0.02 and perr_ns < 50.0, (sm, dP, perr_ns)
+    print(f"  pilot chain: {sm['n']} blocks of {PILOT_BLOCK_S} s, bit clock vs pilot/16 {sm['bit_vs_pilot16_ppm']:+.4f} ppm, Psi "
+          f"{sm['Psi_mean']:.4f} (truth {psi_true:.4f}) sd {sm['Psi_sd']:.4f} cycles, line q {sm['line_q_median']:.2f}, pilot phase "
+          f"vs truth within {perr_ns:.1f} ns")
     # refusals
     n0 = len(open(obs_log + ".records.jsonl").read().splitlines())
     assert process_capture(dict(cap, slewed=True), "selftest", obs_log, None, t_of=lin_t_of) == []
