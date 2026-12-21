@@ -12,8 +12,10 @@ estimator). **[M]** measured, **[D]** derived, **[A]** assumed. DRAFT: tonight's
   26 h, worst capture 47–255 ns. For those stations one FM signal carries the whole chain: a labelled clock-time group, its
   bits (842 µs), the pilot cycle (52.6 µs) and the pilot's phase.
 - **[M] The other four:**
-  - **Not frequency-locked:** three stations have bit clocks off pilot/16 by +0.086, +0.133 and +1.28 ppm, steady across the
-    day. Two of them are UNDETERMINED by the registered thresholds, which were looser than the measurement (see P1).
+  - **Not frequency-locked:** three stations have bit clocks off pilot/16, by about +40 ppm (101.9), +0.13 ppm (101.1) and
+    +1.3 ppm (91.5), each steady across the day. Two of them are UNDETERMINED by the registered thresholds (see P1).
+    ⚠ CORRECTED 2026-12-21 05:50Z: this said +0.086 ppm for 101.9. That was an alias of the whole-capture fit; the 5 s
+    windows give about +40 ppm. See *Correction* under P1.
   - **Locked in frequency, not in phase:** one station (94.3) holds pilot/16 exactly and keeps its 57 kHz subcarrier on 3× the
     pilot, but its bit boundary moves between captures by whole sixths of a pilot cycle: half a 57 kHz cycle, 8.8 µs.
 - **[D] Lock is not needed for two-site common view.** Both sites see the same bits and the same pilot from one emission, so
@@ -57,7 +59,7 @@ phase within 12 ns of the synthetic truth.
 | 94.7 (997D) | LOCKED | −0.0005 | 0.829 | 0.0021 | 0.029 | 0.003 |
 | 90.1 (747A) | LOCKED | −0.0002 | 0.289 | 0.0030 | 0.025 | 0.051 |
 | 94.3 (56E8) | UNDETERMINED | +0.0000 | steps | 0.255 | 0.020 | 0.003 |
-| 101.9 (8823) | UNDETERMINED | +0.086 | drifts | 0.229 | 0.425 | 0.55 |
+| 101.9 (8823) | UNDETERMINED | ~~+0.086~~ about +40 (corrected) | drifts | 0.229 | 0.425 | 0.55 |
 | 91.5 (57CD) | UNDETERMINED | +1.277 | drifts | 0.268 | 0.384 | 0.72 |
 | 101.1 (A7C7) | UNLOCKED | +0.133 | drifts | 0.386 | 0.119 | 0.94 |
 
@@ -69,6 +71,27 @@ So 101.9 and 91.5 fall into UNDETERMINED only because nine random phases happene
   the pilot.
 - **What 101.1 shows:** its rate of +0.133 ppm is just as steady, and its 57 kHz subcarrier wanders against 3× the pilot
   too. That suggests an RDS encoder running on its own good oscillator.
+
+**Correction (2026-12-21 05:50Z): 101.9's rate is about +40 ppm, not +0.086.**
+- **Why the fit was wrong.** decode_rds lays ONE bit grid at pilot/16 over the whole capture. The data-aided timing refines
+  each block only within a quarter bit of that grid. A bit clock 40 ppm fast slips 6 bits against the grid over a 130 s
+  capture, so most blocks fall outside that reach. The whole-capture fit then returned an alias near zero, steady because
+  the slip repeats the same way in every capture.
+- **The tells were in the record.** 101.9 decoded only 190–294 groups per capture, against about 1480 for a clean station.
+  Its Psi sd within a capture was 0.42.
+- **Corrected value [M].** Fitted in 5 s windows, where the slip is under a quarter bit, the rate is +28.5 to +30.1 ppm at
+  the median and +40.7 to +41.8 at the 90th percentile in each of the five captures checked. The lower windows are the
+  misaligned ones.
+- **Agreement [M].** Tonight's 5 s segments give +38 to +43 ppm at both sites.
+- **The other rates stand.** Checked the same way, 101.1 and 91.5 give 5 s-window medians of −0.1 to +0.25 and +0.9 to
+  +1.9 ppm, consistent with their whole-capture +0.133 and +1.28. Their slip over 130 s is a small fraction of a bit.
+- **The LOCKED stations are unaffected:** their grid is right by construction, and 90.9's 5 s windows read −0.01 to
+  +0.01 ppm.
+- **No classification changes.** 101.9 stays UNDETERMINED under the registered rule, since its Psi_night of 0.23 is under
+  the 0.3 bound for UNLOCKED.
+- **Consequence for the arm.** A station whose RDS clock is not tied to its pilot loses most of its groups to the fixed
+  grid. On the track, 101.9's 190–294 groups per capture came from the stretches where the grid happened to align. The
+  bit grid needs a data-estimated rate, or a grid re-phased per stretch (queued).
 
 **P2: PASS for all four LOCKED stations.** No capture's Psi is more than 0.005 cycles from the station's mean: 47, 51, 182
 and 255 ns for 90.9, 104.3, 94.7 and 90.1.
