@@ -158,12 +158,12 @@ encoder's and the receiver's filtering of the 57 kHz band against the pilot, so 
       another receiver's state.** On the afternoon of 12-21 (after the VHF/UHF diplexer went on MadHat's antenna port at
       14:15:40–14:20:15Z), BBG2's comb at 30.048 MHz, at gain 19.7 and in absolute dBFS at 31.25 Hz bins, read:
       - with the Airspy R2 idle (23 Q segments): odds −51.4 to −51.7 dBFS, evens −62.8 to −64.9 (about −11 to −13 dB, as tonight);
-      - with the R2 streaming (4 Q segments, two Wilkinsons away): odds −44.4 to −44.9, evens −65.7 to −67.8 (about −21 to −23 dB).
+      - with the R2 streaming (4 Q segments; the R2 is one Wilkinson from the injection, two from BBG2): odds −44.4 to −44.9, evens −65.7 to −67.8 (about −21 to −23 dB).
       Odd and even lines 32 kHz apart moving in opposite directions rule out a linear change downstream of the injection
       [D, Caleb]. The cheapest fit is the R2's front-end impedance changing the load at the SDP0 stage, which makes the even
       family [A]. The R2's bias-T stays off [M, code, Caleb]. So part of MadHat's −12.5 dB is "path" in the load sense, not
-      yet separated from the PEROUT edge. The R2 was idle all night (its cold start was frozen from about 05:10Z), so tonight's
-      figures are the R2-idle state. Timing bound [D, Caleb]: δ ≈ 2.5 → 0.8 ns between the two states moves odd-harmonic fine
+      yet separated from the PEROUT edge. The R2 was idle from about 05:10Z, when its cold start froze, which is where tonight's
+      analysed window starts, so tonight's figures are the R2-idle state. Timing bound [D, Caleb]: δ ≈ 2.5 → 0.8 ns between the two states moves odd-harmonic fine
       time by about 0.85 ns at most. Segment table: `NOTES/madhat-diplexer-20261221/` (private).
     - What Caleb ruled out [M]:
       - only about 1 dB of the split follows SDP0's state;
