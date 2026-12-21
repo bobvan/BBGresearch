@@ -1503,8 +1503,10 @@ class Schedule:
                 # Keep runtime state AND THE OBJECT across a reload: an in-flight run holds this object (run["item"]) and its
                 # completion clears running_on on it.  Copying the state into a NEW object left that one 'running' forever,
                 # never offered by ready() again until bbgld restarted: five items frozen 8 h on MadHat and NewHat,
-                # 2026-12-21 05:07-13:14Z, by schedule edits that landed during their captures (selftest K2).  The new
-                # config takes effect from the next tune the run dispatches; the run's own tune list was fixed at its start.
+                # 2026-12-21 05:07-13:14Z, by schedule edits that landed during their captures (selftests K2, K3).
+                # Behavior: a NON-seq run that straddles a reload takes the new gain, rate and nsamp from its next capture,
+                # and its completion applies the new keep_every_k and the like; each capture records its own settings in its
+                # sidecar.  A seq run sent everything at its start and is unaffected; its tune list was fixed then (Caleb, Hardy).
                 rt = (old.next_start, old.cycles, old.last_start, old.running_on, old.spent)
                 old.__dict__.clear(); old.__dict__.update(item.__dict__)
                 old.next_start, old.cycles, old.last_start, old.running_on, old.spent = rt
@@ -4074,14 +4076,36 @@ def _selftest_radios():
     surv = mgr.schedule.items["surv"]; t1 = time.time()
     while time.time() - t1 < 8 and surv.running_on is None: mgr.tick(); time.sleep(0.02)
     assert surv.running_on is not None, "K2: surv never started"
-    c0 = surv.cycles; st = os.stat(schp); os.utime(schp, (st.st_atime, st.st_mtime + 5))
+    c0 = surv.cycles; sd = json.load(open(schp)); sd["items"][0]["priority"] = 6      # a CHANGED field, not just a new mtime (Hardy)
+    json.dump(sd, open(schp, "w")); st = os.stat(schp); os.utime(schp, (st.st_atime, st.st_mtime + 5))
     assert mgr.schedule.reload(), "K2: the reload was not taken"
+    assert mgr.schedule.items["surv"] is surv and surv.priority == 6, "K2: the reload must update the live object in place"
     t1 = time.time()
     while time.time() - t1 < 12 and mgr.schedule.items["surv"].cycles < c0 + 2: mgr.tick(); time.sleep(0.05)
     live = mgr.schedule.items["surv"]
     assert live.cycles >= c0 + 2, f"K2: frozen by the reload: cycles {c0} -> {live.cycles}, running_on {live.running_on}"
     while time.time() - t1 < 20 and live.running_on is not None: mgr.tick(); time.sleep(0.05)
-    print("  K2. a reload during an in-flight capture: the item completes and runs again, not frozen             PASS")
+    print("  K2. a reload during an in-flight capture: same object, new config on it, completes and runs again   PASS")
+    # K3. DROP then RE-ADD while in flight (the 2026-12-21 recovery, done then only with radios idle; Hardy asked that it be
+    #     safe mid-capture too): the re-added item is a FRESH object, so it must not be placed on the radio the old run still
+    #     holds, and must run once that run completes.
+    t1 = time.time()
+    while time.time() - t1 < 8 and live.running_on is None: mgr.tick(); time.sleep(0.02)
+    assert live.running_on is not None, "K3: surv never started"
+    held = mgr.radios[live.running_on]; full = json.load(open(schp))
+    json.dump({"items": []}, open(schp, "w")); st = os.stat(schp); os.utime(schp, (st.st_atime, st.st_mtime + 10))
+    assert mgr.schedule.reload() and "surv" not in mgr.schedule.items, "K3: the drop was not taken"
+    json.dump(full, open(schp, "w")); st = os.stat(schp); os.utime(schp, (st.st_atime, st.st_mtime + 15))
+    assert mgr.schedule.reload(), "K3: the re-add was not taken"
+    fresh = mgr.schedule.items["surv"]; assert fresh is not live and fresh.running_on is None and fresh.cycles == 0
+    if held["run"] is not None:     # the old run still holds the radio: the fresh item must wait, never share it
+        assert held["run"]["item"] is live, "K3: the old run lost its item"
+        for _ in range(3): mgr.tick(); assert held["run"] is None or held["run"]["item"] is live, "K3: fresh item placed on a held radio"
+    t2 = time.time()
+    while time.time() - t2 < 12 and fresh.cycles < 1: mgr.tick(); time.sleep(0.05)
+    assert fresh.cycles >= 1, f"K3: the re-added item never ran: running_on {fresh.running_on}"
+    while time.time() - t2 < 20 and fresh.running_on is not None: mgr.tick(); time.sleep(0.05)
+    print("  K3. drop + re-add mid-capture: a fresh item waits for the held radio, then runs                       PASS")
     # L. release is LOUD and the placer skips a released radio; reopen restores it.
     r = mgr.release("rtl-A", 2.0, "caleb", pid=os.getpid()); assert r["ok"] and mgr.radios["rtl-A"]["state"] == "released" and mgr.events[-1]["event"] == "released"
     n0 = mgr.radios["rtl-A"]["captures"]; mgr.tick(); time.sleep(0.3); mgr.tick(); assert mgr.radios["rtl-A"]["captures"] == n0
