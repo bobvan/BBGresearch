@@ -13,6 +13,22 @@ differences cost most of a day, and both are invisible to `caps`.
 
 Everything else in this document follows from that.
 
+> ⚠ **CORRECTED 2026-12-21 (Caleb), DERIVED from the upstream driver source, not yet measured.** The threshold is
+> applied to the **HALF-period**, not the period: `igb_ptp_feature_enable_i210` does `ns = ns >> 1` before the test
+> below (torvalds master, `drivers/net/ethernet/intel/igb/igb_ptp.c`, quoted in full under *The mechanism*; `igc_ptp.c`
+> does the same). So **1 Hz (half-period 500 ms) and 10 Hz (50 ms) are FREQOUT**, like 2 Hz (250 ms), 4 Hz (125 ms) and
+> 32 kHz; of the rates tried here **only 0.5 Hz (1 s) is Target Time**. The page's headline and its rules stand (an
+> unaligned arming still starts late or never, and "always align" is still the rule). What changes is the branch named
+> for 1 Hz and 10 Hz, the 10 Hz null (it ended at the FREQOUT catch-up time and cannot decide anything), and the
+> explanation of why 1 PPS looked special. Every MEASURED row in *What was measured* stands as measured. ⚠ **The
+> corollary that 1 PPS on an i210 is a target-time output is therefore unsupported** wherever this page was its source
+> (it is repeated across `docs/`; the list is in the commit that added this note). **The test that settles it** differs
+> in kind: arm 1 Hz on an i210 with `--start-in-past`; FREQOUT shows its first edge after about 29 s at today's PHC
+> seconds (catch-up formula below, half-period 500 ms), Target Time never does. Not run as of this note; the lead has
+> scheduled it for an i210 that is not in production. Found while reviewing H-SW-12 (TimeHat's i226 lost its
+> time-sync interrupt on 2026-12-20, and with it a 1 Hz PPS that its PATCHED igc runs in Target Time:
+> `docs/design/rev-a-requirements-hat.md`).
+
 ## Conditions
 
 | | |
@@ -56,9 +72,28 @@ if (on && ((ns <= 70000000LL) || (ns == 125000000LL) ||
            (ns == 250000000LL) || (ns == 500000000LL))) { use_freq = 1; }
 ```
 
+⚠ **CORRECTED 2026-12-21 (Caleb):** the excerpt above leaves out the line before it, and that line decides which
+rates take which branch. Upstream, verbatim (`igb_ptp_feature_enable_i210`, case `PTP_CLK_REQ_PEROUT`):
+
+```c
+		ts.tv_sec = rq->perout.period.sec;
+		ts.tv_nsec = rq->perout.period.nsec;
+		ns = timespec64_to_ns(&ts);
+		ns = ns >> 1;
+		if (on && ((ns <= 70000000LL) || (ns == 125000000LL) ||
+			   (ns == 250000000LL) || (ns == 500000000LL))) {
+			if (ns < 8LL)
+				return -EINVAL;
+			use_freq = 1;
+		}
+```
+
+`ns` is the **half-period**, the same quantity FREQOUT holds (the catch-up section below already uses it). DERIVED:
+the hosts' igb build was not read, only upstream master; the Raspberry Pi kernels carry upstream igb.
+
 | | `use_freq = 1` — **FREQOUT** | `use_freq = 0` — **Target Time** |
 |---|---|---|
-| taken when | period ≤ 70 ms, or exactly 125/250/500 ms | everything else |
+| taken when | ~~period~~ **half-period** ≤ 70 ms, or exactly 125/250/500 ms (corrected 2026-12-21) | everything else |
 | unaligned start | **catches up, slowly** | **never starts** |
 | re-arm | hardware auto-reload | driver, from a stored target that stays in the past |
 
@@ -67,11 +102,17 @@ if (on && ((ns <= 70000000LL) || (ns == 125000000LL) ||
 | freq | period | branch | path | predicted | observed |
 |---|---|---|---|---|---|
 | 0.5 Hz | 2 s | no match | Target Time | **never** | **null at 15×** |
-| 1 Hz | 1 s | no match | Target Time | **never** | only ever run aligned |
-| 10 Hz | 100 ms | no match | Target Time | **never** | **null** |
-| 2 Hz | 500 ms | exact | FREQOUT | 57.3 s | ">30 s" |
-| **4 Hz** | 250 ms | exact | FREQOUT | **114.5 s** | **118.1 s (+3.1%)** |
+| 1 Hz | 1 s | ~~no match~~ **half 500 ms, exact** | ~~Target Time~~ **FREQOUT** | ~~**never**~~ **28.6 s** | only ever run aligned |
+| 10 Hz | 100 ms | ~~no match~~ **half 50 ms, ≤ 70 ms** | ~~Target Time~~ **FREQOUT** | ~~**never**~~ **286 s** | ~~**null**~~ **ended at ~250–282 s: undecided** |
+| 2 Hz | 500 ms | exact (half 250 ms, exact) | FREQOUT | 57.3 s | ">30 s" |
+| **4 Hz** | 250 ms | exact (half 125 ms, exact) | FREQOUT | **114.5 s** | **118.1 s (+3.1%)** |
 | 32 kHz | 31.25 µs | ≤ 70 ms | FREQOUT | 5.3 days | never observed |
+
+⚠ **CORRECTED 2026-12-21 (Caleb), DERIVED:** the "branch" column tested the full period. On the half-period, the 1 Hz
+and 10 Hz rows move to FREQOUT; struck values kept above. Their predictions use this page's own formula at the
+2026-09-14 PHC seconds (the 2 Hz and 4 Hz rows' basis). 0.5 Hz stays Target Time (half-period 1 s matches nothing), so
+its null still stands and is now the ONLY measured Target Time result here. 2 Hz, 4 Hz and 32 kHz were on FREQOUT
+under either reading, so their rows and the +3.1 % fit are unaffected.
 
 ### The catch-up rate, on the FREQOUT path
 
@@ -93,6 +134,12 @@ in substance and wrong in detail.** There is no PPS fast path — but 1 Hz *does
 different code path than 2 Hz or 32 kHz, because 10⁹ ns matches none of the four branch
 conditions. 1 PPS worked because it was the one signal always armed *with* `--align`, which
 the old `phcout` docstring says outright: *"it is still passed for pin 0."*
+
+⚠ **CORRECTED 2026-12-21 (Caleb), DERIVED:** "1 Hz lands on a different code path … because 10⁹ ns matches none of
+the four conditions" is wrong: the driver tests 10⁹/2 = 5×10⁸ ns, which matches, so 1 Hz is on the SAME (FREQOUT) path
+as 2 Hz and 32 kHz. What survives: 1 PPS worked because it was always armed with `--align`; and aligned, FREQOUT starts
+at once, as the aligned 32 kHz row shows. Unaligned, FREQOUT 1 Hz would have started after about 29 s (28.6 s at that day's PHC seconds), which nobody
+waited for or tried.
 
 This is worth keeping for what it did to remote diagnosis. Two proxies were built to answer
 "is the pin toggling?" from the far end — leak level, and in-band edge-rate power — and **both
@@ -195,6 +242,14 @@ confirmed by an independent route.
    *was* premature, and it was retracted.
 3. 0.5 Hz then gave a null at **15×** its prediction, which no rescaling of catch-up can
    explain, confirming the branch — and with it, the original 10 Hz null.
+
+⚠ **CORRECTED 2026-12-21 (Caleb), DERIVED:** step 3 does not reinstate the 10 Hz null. On the half-period, 0.5 Hz
+(1 s) is Target Time and 10 Hz (50 ms) is FREQOUT, so they are on DIFFERENT branches and a Target Time null cannot
+confirm a FREQOUT one. Step 2 was right: the 10 Hz test ended at or just before its FREQOUT catch-up (286 s; the observer
+had waited ~250 s, the table says 4.7 min), so it is undecided, not a null. `tools/sdpout.py` had already recorded this
+in its `catchup_seconds` docstring ("abandoned 24 s before it would have fired"). The lesson the section draws (wait
+several times a predicted delay; prefer tests that differ in kind) is unaffected, and is stronger for it: the
+"reinstatement" was a model confirming itself on a point it did not cover.
 
 **Step 2 was a reasonable inference from the evidence available, and it was still wrong.** The
 useful part is not "don't retract things"; it is that a *quantitative* model built on two

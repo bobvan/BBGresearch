@@ -25,10 +25,14 @@ WHAT IT REFUSES, AND WHY EACH ONE EXISTS
 
   1. AN UNALIGNED START.  Alignment is the default; `start = 0` needs --start-in-past and
      prints the predicted delay first.  On the i210 an unaligned PEROUT does not fail -- it
-     starts LATE, or never.  igb_ptp.c routes periods <= 70 ms or exactly 125/250/500 ms to
-     FREQOUT, which walks a past target to the present at one HALF period per 8 ns SYSTIM
-     tick (57 s at 2 Hz, 5.3 DAYS at 32 kHz), and everything else -- including 1 Hz -- to
-     Target Time, where a past target NEVER fires.
+     starts LATE, or never.  igb_ptp.c routes HALF-periods <= 70 ms or exactly 125/250/500 ms
+     to FREQOUT, which walks a past target to the present at one HALF period per 8 ns SYSTIM
+     tick (29 s at 1 Hz, 57 s at 2 Hz, 5.3 DAYS at 32 kHz), and everything else (0.5 Hz, for
+     one) to Target Time, where a past target NEVER fires.
+     CORRECTED 2026-12-21 (Caleb), DERIVED from upstream igb_ptp.c, not yet measured: this
+     said "periods" and put 1 Hz on Target Time.  The driver halves the period before the test
+     (`ns = ns >> 1`), so 1 Hz (half 500 ms) and 10 Hz (half 50 ms) are FREQOUT.  The refusal is
+     unchanged; it never depended on the branch.  docs/reference/perout-on-the-i210.md.
 
   2. --duty ON igb.  The i210 returns EOPNOTSUPP for PTP_PEROUT_DUTY_CYCLE; 50% is the only
      duty it will give.  igc supports it.  Refused BEFORE the mux is touched, because the
@@ -55,6 +59,10 @@ HOW THESE WERE LEARNED, WHICH IS THE LESS USEFUL HALF
   whose failure is total rather than slow, so it was the only rate that behaved consistently
   while every other rate appeared armed and did nothing.  No remote probe distinguishes
   "armed" from "armed and never going to fire"; two were built and both read flat.
+  CORRECTED 2026-12-21 (Caleb), DERIVED: 1 Hz is NOT on the Target Time branch (its half-period,
+  500 ms, matches).  It behaved consistently because it was always armed aligned, and aligned
+  FREQOUT starts at once.  The test that settles it: 1 Hz with --start-in-past, first edge after
+  ~29 s if FREQOUT, never if Target Time.  Not run yet.
 
   Before that, an earlier version armed the output and THEN refused on the divisor, so a
   refusal left a walking comb running.  That is why every check here is pure and runs first.
