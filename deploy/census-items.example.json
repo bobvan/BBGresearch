@@ -1,0 +1,306 @@
+[
+ {
+  "cls": "survey",
+  "priority": 5,
+  "radio": "airspy-2E794CD7",
+  "period_s": 1800,
+  "grid_utc": true,
+  "seq": true,
+  "rate_hz": 6000000,
+  "settle_s": 0.3,
+  "keep_every_k": 0,
+  "id": "census-fm",
+  "grid_offset_s": 1560,
+  "tunes": [
+   {
+    "label": "X-fm90",
+    "fc_hz": 90000000,
+    "nsamp": 30000000,
+    "gain_db": "14,12,8"
+   },
+   {
+    "label": "X-fm94",
+    "fc_hz": 94000000,
+    "nsamp": 30000000,
+    "gain_db": "14,12,8"
+   },
+   {
+    "label": "X-fm98",
+    "fc_hz": 98000000,
+    "nsamp": 30000000,
+    "gain_db": "14,12,8"
+   },
+   {
+    "label": "X-fm102",
+    "fc_hz": 102000000,
+    "nsamp": 30000000,
+    "gain_db": "14,12,8"
+   },
+   {
+    "label": "X-fm106",
+    "fc_hz": 106000000,
+    "nsamp": 30000000,
+    "gain_db": "14,12,8"
+   }
+  ],
+  "_comment": "2026-12-22 (Survey): FM census, 5 tunes x 5 s at 6 MS/s (0.65 GB with the settles); +1560 s so it overlaps no cold-start capture and its 280 s TTL ends before the next census item; decoded by bbgad@census (RDS, HD)"
+ },
+ {
+  "cls": "survey",
+  "priority": 5,
+  "radio": "airspy-2E794CD7",
+  "period_s": 1800,
+  "grid_utc": true,
+  "seq": true,
+  "rate_hz": 6000000,
+  "settle_s": 0.3,
+  "keep_every_k": 0,
+  "id": "census-tv-vhf",
+  "grid_offset_s": 300,
+  "tunes": [
+   {
+    "label": "X-ch2",
+    "fc_hz": 56600000,
+    "nsamp": 6000000,
+    "gain_db": "14,12,8"
+   },
+   {
+    "label": "X-ch3",
+    "fc_hz": 62600000,
+    "nsamp": 6000000,
+    "gain_db": "14,12,8"
+   },
+   {
+    "label": "X-ch4",
+    "fc_hz": 68600000,
+    "nsamp": 6000000,
+    "gain_db": "14,12,8"
+   },
+   {
+    "label": "X-ch5",
+    "fc_hz": 78600000,
+    "nsamp": 6000000,
+    "gain_db": "14,12,8"
+   },
+   {
+    "label": "X-ch6",
+    "fc_hz": 84600000,
+    "nsamp": 6000000,
+    "gain_db": "14,12,8"
+   },
+   {
+    "label": "X-ch7",
+    "fc_hz": 176600000,
+    "nsamp": 6000000,
+    "gain_db": "14,12,8"
+   },
+   {
+    "label": "X-ch8",
+    "fc_hz": 182600000,
+    "nsamp": 6000000,
+    "gain_db": "14,12,8"
+   },
+   {
+    "label": "X-ch9",
+    "fc_hz": 188600000,
+    "nsamp": 6000000,
+    "gain_db": "14,12,8"
+   },
+   {
+    "label": "X-ch10",
+    "fc_hz": 194600000,
+    "nsamp": 6000000,
+    "gain_db": "14,12,8"
+   },
+   {
+    "label": "X-ch11",
+    "fc_hz": 200600000,
+    "nsamp": 6000000,
+    "gain_db": "14,12,8"
+   },
+   {
+    "label": "X-ch12",
+    "fc_hz": 206600000,
+    "nsamp": 6000000,
+    "gain_db": "14,12,8"
+   },
+   {
+    "label": "X-ch13",
+    "fc_hz": 212600000,
+    "nsamp": 6000000,
+    "gain_db": "14,12,8"
+   }
+  ],
+  "_comment": "2026-12-22 (Survey): TV census ch2-13, each 0.4 MHz below the channel centre (pilot inside the passband), 1 s (0.41 GB); bbgad@census (8VSB pilot vs comb, ATSC 3.0 bootstrap)"
+ },
+ {
+  "cls": "survey",
+  "priority": 5,
+  "radio": "airspy-2E794CD7",
+  "period_s": 1800,
+  "grid_utc": true,
+  "seq": true,
+  "rate_hz": 6000000,
+  "settle_s": 0.3,
+  "keep_every_k": 0,
+  "id": "census-tv-uhf-a",
+  "grid_offset_s": 600,
+  "tunes": [
+   {
+    "label": "X-ch14",
+    "fc_hz": 472600000,
+    "nsamp": 6000000,
+    "gain_db": "14,12,8"
+   },
+   {
+    "label": "X-ch15",
+    "fc_hz": 478600000,
+    "nsamp": 6000000,
+    "gain_db": "14,12,8"
+   },
+   {
+    "label": "X-ch16",
+    "fc_hz": 484600000,
+    "nsamp": 6000000,
+    "gain_db": "14,12,8"
+   },
+   {
+    "label": "X-ch17",
+    "fc_hz": 490600000,
+    "nsamp": 6000000,
+    "gain_db": "14,12,8"
+   },
+   {
+    "label": "X-ch18",
+    "fc_hz": 496600000,
+    "nsamp": 6000000,
+    "gain_db": "14,12,8"
+   },
+   {
+    "label": "X-ch19",
+    "fc_hz": 502600000,
+    "nsamp": 6000000,
+    "gain_db": "14,12,8"
+   },
+   {
+    "label": "X-ch20",
+    "fc_hz": 508600000,
+    "nsamp": 6000000,
+    "gain_db": "14,12,8"
+   },
+   {
+    "label": "X-ch21",
+    "fc_hz": 514600000,
+    "nsamp": 6000000,
+    "gain_db": "14,12,8"
+   },
+   {
+    "label": "X-ch22",
+    "fc_hz": 520600000,
+    "nsamp": 6000000,
+    "gain_db": "14,12,8"
+   },
+   {
+    "label": "X-ch23",
+    "fc_hz": 526600000,
+    "nsamp": 6000000,
+    "gain_db": "14,12,8"
+   },
+   {
+    "label": "X-ch24",
+    "fc_hz": 532600000,
+    "nsamp": 6000000,
+    "gain_db": "14,12,8"
+   },
+   {
+    "label": "X-ch25",
+    "fc_hz": 538600000,
+    "nsamp": 6000000,
+    "gain_db": "14,12,8"
+   }
+  ],
+  "_comment": "2026-12-22 (Survey): TV census ch14-25, as census-tv-vhf"
+ },
+ {
+  "cls": "survey",
+  "priority": 5,
+  "radio": "airspy-2E794CD7",
+  "period_s": 1800,
+  "grid_utc": true,
+  "seq": true,
+  "rate_hz": 6000000,
+  "settle_s": 0.3,
+  "keep_every_k": 0,
+  "id": "census-tv-uhf-b",
+  "grid_offset_s": 900,
+  "tunes": [
+   {
+    "label": "X-ch26",
+    "fc_hz": 544600000,
+    "nsamp": 6000000,
+    "gain_db": "14,12,8"
+   },
+   {
+    "label": "X-ch27",
+    "fc_hz": 550600000,
+    "nsamp": 6000000,
+    "gain_db": "14,12,8"
+   },
+   {
+    "label": "X-ch28",
+    "fc_hz": 556600000,
+    "nsamp": 6000000,
+    "gain_db": "14,12,8"
+   },
+   {
+    "label": "X-ch29",
+    "fc_hz": 562600000,
+    "nsamp": 6000000,
+    "gain_db": "14,12,8"
+   },
+   {
+    "label": "X-ch30",
+    "fc_hz": 568600000,
+    "nsamp": 6000000,
+    "gain_db": "14,12,8"
+   },
+   {
+    "label": "X-ch31",
+    "fc_hz": 574600000,
+    "nsamp": 6000000,
+    "gain_db": "14,12,8"
+   },
+   {
+    "label": "X-ch32",
+    "fc_hz": 580600000,
+    "nsamp": 6000000,
+    "gain_db": "14,12,8"
+   },
+   {
+    "label": "X-ch33",
+    "fc_hz": 586600000,
+    "nsamp": 6000000,
+    "gain_db": "14,12,8"
+   },
+   {
+    "label": "X-ch34",
+    "fc_hz": 592600000,
+    "nsamp": 6000000,
+    "gain_db": "14,12,8"
+   },
+   {
+    "label": "X-ch35",
+    "fc_hz": 598600000,
+    "nsamp": 6000000,
+    "gain_db": "14,12,8"
+   },
+   {
+    "label": "X-ch36",
+    "fc_hz": 604600000,
+    "nsamp": 6000000,
+    "gain_db": "14,12,8"
+   }
+  ],
+  "_comment": "2026-12-22 (Survey): TV census ch26-36, as census-tv-vhf"
+ }
+]
