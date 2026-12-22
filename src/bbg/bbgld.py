@@ -522,8 +522,30 @@ def rival_steerers(ps_text, self_pid=None):
         if "bbgld" in args:
             continue
         if any(p in args for p in RIVAL_PATTERNS):
+            if "phc2sys" in args and phc2sys_is_follower(args):
+                continue
             out.append(line.strip())
     return out
+
+
+def phc2sys_is_follower(args):
+    """True for a phc2sys that only READS a PHC and steers CLOCK_REALTIME (`-s <phc> -c CLOCK_REALTIME`, -c absent defaults to
+    it): the REALTIME plan's follower, started after bbgld's first accepted correction (the lead + Bob, 2026-12-21).  It does
+    not touch the PHC, so it is no rival.  -a (automatic: may steer any PHC), -c naming anything but CLOCK_REALTIME, or a
+    phc2sys with no -s, stays a rival.  Found 2026-12-22 on TimeHat: a bbgld restarted with the follower running refused to
+    start and crash-looped for 90 s (the lead)."""
+    toks = args.split()
+    try: i = next(k for k, t in enumerate(toks) if os.path.basename(t) == "phc2sys")
+    except StopIteration: return False
+    toks = toks[i + 1:]
+    if any(re.fullmatch(r"-[A-Za-z]*a[A-Za-z]*", t) for t in toks): return False     # -a, or a cluster carrying it (-arr)
+    def opt(flag):
+        for k, t in enumerate(toks):
+            if t == flag: return toks[k + 1] if k + 1 < len(toks) else ""
+            if t.startswith(flag) and len(t) > len(flag) and not t.startswith("--"): return t[len(flag):]
+        return None
+    src, dst = opt("-s"), opt("-c")
+    return bool(src) and (dst is None or dst == "CLOCK_REALTIME")
 
 
 PLANT_GAIN = 0.9945        # ns/s of phase per ppb of adjfine (measured); the slew's drift trim needs it
@@ -3974,7 +3996,13 @@ def _selftest_daemon():
     r = rival_steerers(ps, self_pid=999)
     assert len(r) == 1 and "ts2phc" in r[0], r
     assert rival_steerers(" PID ARGS\n 12 bash\n 999 python3 bbgld.py --steer\n", self_pid=999) == []
-    print("  G. steer guard: ts2phc present -> REFUSED; clean host -> allowed                                PASS")
+    fol = " 6789 /usr/sbin/phc2sys -s /dev/ptp0 -c CLOCK_REALTIME -O -37 -R 2 -S 0.1 -u 120 -m -q\n"
+    assert rival_steerers(" PID ARGS\n" + fol, self_pid=999) == [], "the REALTIME follower is not a rival"
+    assert rival_steerers(" PID ARGS\n 6790 phc2sys -s /dev/ptp0 -O -37\n", self_pid=999) == []           # -c defaults to REALTIME
+    for bad in ("phc2sys -s CLOCK_REALTIME -c /dev/ptp0 -O 37", "phc2sys -a -r -m", "phc2sys -s eth1 -c eth2",
+                "phc2sys -c /dev/ptp0", "/usr/sbin/phc2sys -arr"):
+        assert len(rival_steerers(f" PID ARGS\n 6791 {bad}\n", self_pid=999)) == 1, bad
+    print("  G. steer guard: ts2phc / phc2sys onto a PHC / -a -> REFUSED; REALTIME follower + clean -> allowed   PASS")
     # H. policy is data: a JSON file changes the survey weight on reload.
     pol = os.path.join(d, "policy.json"); json.dump({"survey_weight": {"LOCKED": 0.75}}, open(pol, "w"))
     ex2 = Executive(pol, now=0.0); ex2.step(1.0, 0.5); ex2.step(2.0, 0.5, None, [1.0])
