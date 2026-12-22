@@ -54,7 +54,7 @@ for p in (HERE, os.path.join(ROOT, "tools"), os.path.join(ROOT, "tools", "hdfold
     if p not in sys.path: sys.path.append(p)
 import wms as _wms
 
-VERSION = "2026-12-22-census1"
+VERSION = "2026-12-22-census2"   # census2: pilots judged against the receiver's own frequency offset; comb family at 32 AND 64 kHz; RDS counted by PI
 ARM_NAME = "census"
 RDS_S = float(os.environ.get("CENSUS_RDS_S", "4.0"))          # seconds of each FM channel given to the RDS decode
 RDS_TRY_DB = float(os.environ.get("CENSUS_RDS_TRY_DB", "6.0"))   # channel level at or over which an RDS decode is tried
@@ -71,7 +71,14 @@ COMB_FAMILY_DB = 8.0                                             # a family this
 PILOT_OVER_COMB_DB = 10.0
 OCC_MIN_DB = 6.0
 DECODABLE_DB = 15.0
-TUNE_BELOW_HZ = 0.4e6                                            # the census items tune this far below the channel centre
+TUNE_BELOW_HZ = 0.4e6
+# census2 (2026-12-22, from the first round on TimeHat): a genuine 8VSB pilot sits at its nominal frequency times (1 + the RECEIVER's
+# frequency error), the same few ppm for every station (MEASURED: +4.1 to +4.3 ppm on 14 UHF pilots, one Mini), while the comb's
+# lines and spurs do not.  The first round counted 7 ATSC 1.0 on VHF where the lines sat 5-15 kHz off that trend (ch2-5, 9, 13).
+PRED_TOL_HZ = 1200.0                                             # a pilot within this of its predicted frequency (covers +-1 ppm of station error at 600 MHz)
+PILOT_PRED_MIN_DB = 12.0                                         # over its +-60 kHz median, searched over +-PRED_TOL_HZ only (~105 bins: a noise max is ~+8 dB)
+EPS_STRONG_DB, EPS_AGREE_PPM, EPS_MIN_N = 25.0, 0.5, 2           # the receiver's offset from >= 2 strong, non-comb pilots agreeing within 0.5 ppm
+EPS_STATE = collections.defaultdict(lambda: collections.deque(maxlen=20))   # device -> recent offsets (ppm) from earlier captures                                            # the census items tune this far below the channel centre
 SHM_MIN_FREE_GB = float(os.environ.get("CENSUS_SHM_MIN_FREE_GB", "1.5"))
 MEM_FLOOR_GB = float(os.environ.get("CENSUS_MEM_FLOOR_GB", "1.5"))
 TV_NEED_GB, FM_NEED_GB = 0.8, 0.6                                # this arm's own peak per TV channel / per FM station (estimates; the run records MemAvailable)
@@ -184,18 +191,66 @@ def welch_psd(x, nfft=PSD_NFFT):
     return np.fft.fftshift(acc / max(n, 1))
 
 
-def comb_family_db(P, f_rf, f0, bw, exclude=(None, 0.0), passband=None):
-    """The comb family through frequency f0 (absolute RF): the median over grid points f0 + k*32 kHz inside the passband of
+def comb_family_db(P, f_rf, f0, bw, exclude=(None, 0.0), passband=None, spacing=COMB_HZ):
+    """(Spacing: 32 kHz is the PEROUT grid; at low harmonic numbers the evens are weak and the line spacing is 64 kHz, so a
+    32 kHz median over alternating full and empty points under-reads a comb there: callers take the larger of the two.)
+    The comb family through frequency f0 (absolute RF): the median over grid points f0 + k*32 kHz inside the passband of
     (largest bin within +-1 bin) over (median of +-8 kHz), in dB; a grid point within exclude[1] of exclude[0] is left out."""
     lo, hi = passband; vals = []; nb8 = int(8000 / bw)
-    k0 = int(np.ceil((lo - f0) / COMB_HZ)); k1 = int(np.floor((hi - f0) / COMB_HZ))
+    k0 = int(np.ceil((lo - f0) / spacing)); k1 = int(np.floor((hi - f0) / spacing))
     for k in range(k0, k1 + 1):
-        fk = f0 + k * COMB_HZ
+        fk = f0 + k * spacing
         if exclude[0] is not None and abs(fk - exclude[0]) < exclude[1]: continue
         i = int(round((fk - f_rf[0]) / bw))
         if i - nb8 < 0 or i + nb8 >= len(P): continue
         loc = np.median(P[i - nb8:i + nb8 + 1]); vals.append(10 * np.log10(P[i - 1:i + 2].max() / max(loc, 1e-30)))
     return (round(float(np.median(vals)), 1) if vals else None), len(vals)
+
+
+def families(P, f, f_pk, bw, pb):
+    """-> (the larger comb family through f_pk, its point count, the 32 kHz figure, the 64 kHz figure)."""
+    a, na = comb_family_db(P, f, f_pk, bw, exclude=(f_pk, 2 * bw), passband=pb, spacing=COMB_HZ)
+    b, nb_ = comb_family_db(P, f, f_pk, bw, exclude=(f_pk, 2 * bw), passband=pb, spacing=2 * COMB_HZ)
+    best = max([v for v in (a, b) if v is not None], default=None)
+    return best, (na if best == a else nb_), a, b
+
+
+def judge_pilots(segs, eps_hint_ppm=None):
+    """Judge every TV segment's pilot against the receiver's frequency offset: estimated from this capture's strong non-comb
+    pilots (>= EPS_MIN_N agreeing within EPS_AGREE_PPM), else eps_hint_ppm (earlier captures on this receiver), else none.  With an
+    offset, the pilot is searched again within +-PRED_TOL_HZ of its predicted frequency (from the kept PSD when present, else
+    from the recorded wide-window peak) and counts only when it stands PILOT_PRED_MIN_DB there and is not a comb line; a wide-window
+    line that fails this is recorded as off_trend_line.  Without one, the wide rule stands and the pilot is marked unverified.
+    -> (eps_ppm or None, source).  Removes the private '_psd'."""
+    r = [s["pilot"]["f_off_hz"] / (s["centre_hz"] - 3e6 + PILOT_OFF_HZ) * 1e6 for s in segs
+         if (s.get("pilot") or {}).get("db") is not None and s["pilot"]["db"] >= EPS_STRONG_DB and not s["pilot"].get("is_comb")]
+    eps, src = None, "none"
+    if r:
+        med = float(np.median(r)); agree = [v for v in r if abs(v - med) <= EPS_AGREE_PPM]
+        if len(agree) >= EPS_MIN_N: eps, src = float(np.median(agree)), f"this capture ({len(agree)} of {len(r)} strong pilots)"
+    if eps is None and eps_hint_ppm is not None: eps, src = float(eps_hint_ppm), "earlier captures on this receiver"
+    for s in segs:
+        pl = s.get("pilot"); psd = s.pop("_psd", None)
+        if not pl or pl.get("db") is None: continue
+        fp = s["centre_hz"] - 3e6 + PILOT_OFF_HZ
+        if eps is None:
+            pl.update(rule="wide (no receiver offset known)", unverified=bool(pl.get("found"))); continue
+        f_pred = fp * (1 + eps * 1e-6); pl["eps_ppm"] = round(eps, 3); pl["eps_source"] = src; pl["rule"] = f"within {PRED_TOL_HZ:.0f} Hz of the predicted pilot"
+        if psd is not None:
+            P, f0, bw, pb, _ = psd; f = f0 + np.arange(P.size) * bw
+            w = np.abs(f - f_pred) <= PRED_TOL_HZ; nb = np.abs(f - fp) <= 60e3
+            i = int(np.flatnonzero(w)[np.argmax(P[w])]); f_pk = float(f[i]); pdb = float(10 * np.log10(P[i] / max(np.median(P[nb]), 1e-30)))
+            fam, _, fam32, fam64 = families(P.astype(np.float64), f, f_pk, bw, pb)
+            is_comb = fam is not None and fam >= COMB_FAMILY_DB and pdb - fam < PILOT_OVER_COMB_DB
+            pl["pred"] = {"db": round(pdb, 1), "res_hz": round(f_pk - f_pred, 1), "comb_family_db": fam, "is_comb": bool(is_comb)}
+        else:                                                    # a census1 record: only its wide-window peak was kept
+            res = pl["f_off_hz"] - (f_pred - fp); pdb = pl["db"]; is_comb = bool(pl.get("is_comb"))
+            ok_pos = abs(res) <= PRED_TOL_HZ
+            pl["pred"] = {"db": pdb if ok_pos else None, "res_hz": round(res, 1), "comb_family_db": pl.get("comb_family_db"), "is_comb": is_comb, "from": "wide peak (census1 record)"}
+            pdb = pdb if ok_pos else -99.0
+        wide = bool(pl.get("found")); pl["found"] = bool(pdb >= PILOT_PRED_MIN_DB and not is_comb)
+        pl["off_trend_line"] = bool(wide and not pl["found"])
+    return eps, src
 
 
 def analyse_tv(x, fs, fc):
@@ -214,10 +269,11 @@ def analyse_tv(x, fs, fc):
         w = np.abs(f - fp) <= PILOT_WIN_HZ; nb = np.abs(f - fp) <= 60e3
         i = int(np.flatnonzero(w)[np.argmax(P[w])]); f_pk = float(f[i])
         pdb = 10 * np.log10(P[i] / max(np.median(P[nb]), 1e-30))
-        fam, nfam = comb_family_db(P, f, f_pk, bw, exclude=(f_pk, 2 * bw), passband=pb)
+        fam, nfam, fam32, fam64 = families(P, f, f_pk, bw, pb)
         is_comb = fam is not None and fam >= COMB_FAMILY_DB and pdb - fam < PILOT_OVER_COMB_DB
-        out["pilot"] = {"db": round(float(pdb), 1), "f_off_hz": round(f_pk - fp, 1), "win_hz": PILOT_WIN_HZ, "comb_family_db": fam, "comb_points": nfam,
-                        "is_comb": bool(is_comb), "found": bool(pdb >= PILOT_MIN_DB and not is_comb)}
+        out["pilot"] = {"db": round(float(pdb), 1), "f_off_hz": round(f_pk - fp, 1), "win_hz": PILOT_WIN_HZ, "comb_family_db": fam, "comb_family_32k_db": fam32,
+                        "comb_family_64k_db": fam64, "comb_points": nfam, "is_comb": bool(is_comb), "found": bool(pdb >= PILOT_MIN_DB and not is_comb)}
+        out["_psd"] = (P.astype(np.float32), float(f[0]), bw, pb, fp)
     else:
         out["pilot"] = {"found": False, "why": "pilot outside the passband at this tune"}
     ok, avail = mem_ok(TV_NEED_GB); out["mem_gb"] = avail
@@ -318,70 +374,110 @@ def process(iq_path, meta_path, out_path, workdir, held=False, log=print):
             try: nl = os.stat(iq_path).st_nlink
             except OSError: nl = None
             r["punched"] = punch(iq_path, b * bps) if nl == 1 else f"deferred (st_nlink {nl}: the spool name still exists)"
+    dev = side.get("device") or "?"; st_ = EPS_STATE[dev]
+    eps, src = judge_pilots(tv, float(np.median(st_)) if st_ else None)
+    if eps is not None and src.startswith("this capture"): st_.append(eps)
+    rec["receiver_offset_ppm"] = None if eps is None else round(eps, 3); rec["receiver_offset_source"] = src
     classify_tv(tv)
+    dedupe_rds(rec)
     rec["elapsed_s"] = round(time.monotonic() - t0, 1); rec["t_done"] = time.time()
     rec["counts"] = counts_of([rec])
     if out_path:
         append_record(out_path, rec)
     c = rec["counts"]
-    log(f"{rec['iq_name']}: {rec['elapsed_s']} s; FM {c['fm_stations']} stations >= {FM_LEVEL_DB:.0f} dB, RDS {c['rds']}, HD {c['hd_decoded']} decoded "
+    log(f"{rec['iq_name']}: {rec['elapsed_s']} s; FM {c['fm_stations']} stations >= {FM_LEVEL_DB:.0f} dB, RDS {c['rds']} PIs on {c['rds_freqs']} freqs, HD {c['hd_decoded']} decoded "
         f"of {c['hd_screened']} screened; TV ATSC 1.0 {c['atsc1']} ({c['atsc1_decodable']} at a decodable level), ATSC 3.0 {c['atsc3']}, "
-        f"occupied-unclassified {c['occupied']}, of {c['tv_channels']} channels")
+        f"occupied-unclassified {c['occupied']}, pilot-like lines off the receiver's trend {c['pilot_lines_off_trend']}, of {c['tv_channels']} channels; "
+        f"receiver offset {rec['receiver_offset_ppm']} ppm ({rec['receiver_offset_source']})")
     return rec
+
+
+def dedupe_rds(rec):
+    """A PI decoded on several frequencies (an image or intermodulation copy of a strong local station; MEASURED in the first round:
+    WDCB's PI at 88.1, 90.9 and 91.7 MHz with the 90 MHz tune at -10 dBFS rms) is that station once, at its strongest frequency;
+    the others are marked pi_copy_of.  A genuine translator carrying the same PI is undercounted by this, and stays visible in the record."""
+    best = {}
+    for s in rec["segments"]:
+        for st in s.get("stations", []) if s.get("kind") == "fm" else []:
+            if st.get("rds") and (st["pi"] not in best or st["level_db"] > best[st["pi"]]["level_db"]): best[st["pi"]] = st
+    for s in rec["segments"]:
+        for st in s.get("stations", []) if s.get("kind") == "fm" else []:
+            if st.get("rds") and best[st["pi"]] is not st: st["pi_copy_of"] = best[st["pi"]]["f_hz"]
 
 
 def counts_of(recs):
     """The four counts (and context) over the segments of the given records, each station or channel counted once (by frequency):
     a station counts if ANY of the records found it."""
-    fm, rds, hds, hdd, a1, a1d, a3, occ, tvc = set(), set(), set(), set(), set(), set(), set(), set(), set()
+    fm, rds, hds, hdd, a1, a1d, a3, occ, tvc, rdsf, offt = set(), set(), set(), set(), set(), set(), set(), set(), set(), set(), set()
     for r in recs:
         for s in r["segments"]:
             if s.get("kind") == "fm":
                 for st in s.get("stations", []):
                     if st["level_db"] >= FM_LEVEL_DB: fm.add(st["f_hz"])
-                    if st.get("rds"): rds.add(st["f_hz"])
+                    if st.get("rds"): rds.add(st["pi"]); rdsf.add(st["f_hz"])
                     if (st.get("hd_screen_db") or -99) >= HD_SCREEN_DB: hds.add(st["f_hz"])
                     if (st.get("hd") or {}).get("decoded"): hdd.add(st["f_hz"])
             elif s.get("kind") == "tv" and "class" in s:
                 tvc.add(s["ch"]); {"atsc1": a1, "atsc3": a3, "occupied": occ}.get(s["class"], set()).add(s["ch"])
                 if s["class"] == "atsc1" and s.get("decodable_level"): a1d.add(s["ch"])
+                if (s.get("pilot") or {}).get("off_trend_line"): offt.add(s["ch"])
     return {"fm_stations": len(fm), "rds": len(rds), "hd_screened": len(hds), "hd_decoded": len(hdd), "atsc1": len(a1), "atsc1_decodable": len(a1d),
-            "atsc3": len(a3), "occupied": len(occ), "tv_channels": len(tvc)}
+            "atsc3": len(a3), "occupied": len(occ), "tv_channels": len(tvc), "rds_freqs": len(rdsf), "pilot_lines_off_trend": len(offt)}
+
+
+def rejudge_census1(recs):
+    """census1 records (before the receiver-offset judge): judge their pilots from the recorded wide-window peaks with ONE receiver
+    offset estimated from all of the given records' strong pilots, then re-classify, de-duplicate RDS by PI and recount, in place."""
+    old = [r for r in recs if "segments" in r and "receiver_offset_source" not in r]
+    if not old: return
+    tv = [s for r in old for s in r["segments"] if s.get("kind") == "tv" and "pilot" in s]
+    eps, src = judge_pilots(tv)
+    for r in old:
+        r["receiver_offset_ppm"] = None if eps is None else round(eps, 3); r["receiver_offset_source"] = f"{src}; rejudged from a census1 record"
+        classify_tv([s for s in r["segments"] if s.get("kind") == "tv"]); dedupe_rds(r); r["counts"] = counts_of([r])
 
 
 def summary(path, round_s=1800.0):
-    """Per round (the iq_name's grid slot, floored to round_s): the four counts from that round's captures; then per station,
-    the fraction of rounds in which it counted."""
+    """Per round (the iq_name's grid slot, floored to round_s): the four counts from that round's captures; then per station, the
+    number of captures that counted it over the number that tuned it."""
     import calendar
-    recs = [json.loads(l) for l in open(path) if l.strip()]
+    allr = [json.loads(l) for l in open(path) if l.strip()]
+    recs = [r for r in allr if "segments" in r]; skips = [r for r in allr if "segments" not in r]
     def slot(r):
         s = (r.get("iq_name") or "")[:15]
         try: return int(calendar.timegm(time.strptime(s, "%Y%m%dT%H%M%S")) // round_s * round_s)
-        except ValueError: return int((r.get("t_done") or 0) // round_s * round_s)
+        except ValueError: return int((r.get("t_done") or r.get("t") or 0) // round_s * round_s)
     rounds = collections.defaultdict(list)
     for r in recs: rounds[slot(r)].append(r)
-    print(f"{'round (Z)':<17} {'FM':>4} {'RDS':>4} {'HD':>4} {'HDscr':>5} {'A1':>4} {'A1dec':>5} {'A3':>4} {'occ':>4} {'TVch':>4}  items")
-    seen = collections.defaultdict(collections.Counter); n_round = collections.Counter()
+    for t in rounds: rejudge_census1(rounds[t])
+    print(f"{'round (Z)':<17} {'RDS':>4} {'HD':>4} {'A1':>4} {'A3':>4} | {'FM>=15':>6} {'RDSfq':>5} {'HDscr':>5} {'A1dec':>5} {'offtr':>5} {'occ':>4} {'TVch':>4}  ppm  items")
+    seen = collections.defaultdict(collections.Counter); tuned = collections.defaultdict(collections.Counter)
     for t in sorted(rounds):
         c = counts_of(rounds[t]); items = sorted({r.get("item") for r in rounds[t]})
-        print(f"{time.strftime('%Y-%m-%d %H:%M', time.gmtime(t)):<17} {c['fm_stations']:>4} {c['rds']:>4} {c['hd_decoded']:>4} {c['hd_screened']:>5} "
-              f"{c['atsc1']:>4} {c['atsc1_decodable']:>5} {c['atsc3']:>4} {c['occupied']:>4} {c['tv_channels']:>4}  {','.join(items)}")
+        ppm = sorted({r.get("receiver_offset_ppm") for r in rounds[t] if r.get("receiver_offset_ppm") is not None})
+        print(f"{time.strftime('%Y-%m-%d %H:%M', time.gmtime(t)):<17} {c['rds']:>4} {c['hd_decoded']:>4} {c['atsc1']:>4} {c['atsc3']:>4} | {c['fm_stations']:>6} "
+              f"{c['rds_freqs']:>5} {c['hd_screened']:>5} {c['atsc1_decodable']:>5} {c['pilot_lines_off_trend']:>5} {c['occupied']:>4} {c['tv_channels']:>4}  "
+              f"{','.join(f'{v:+.2f}' for v in ppm) or '-'}  {','.join(items)}")
         for r in rounds[t]:
-            kinds = {s.get("kind") for s in r["segments"]}
-            for k in kinds: n_round[k] += 1
             for s in r["segments"]:
                 if s.get("kind") == "fm":
+                    tuned["fm"]["all"] += 1
                     for st in s.get("stations", []):
-                        key = f"{st['f_hz'] / 1e6:.1f}"
-                        if st.get("rds"): seen["rds"][(key, st.get("call") or st.get("pi"))] += 1
-                        if (st.get("hd") or {}).get("decoded"): seen["hd"][(key, (st.get("hd") or {}).get("sis_name"))] += 1
-                elif s.get("kind") == "tv" and s.get("class") in ("atsc1", "atsc3"):
-                    seen[s["class"]][(f"ch{s['ch']}", "")] += 1
-    print(f"\nover {len(rounds)} rounds: stations counted at least once, with the share of captures of their kind in which they counted")
-    for k in ("rds", "hd", "atsc1", "atsc3"):
-        nk = n_round["fm" if k in ("rds", "hd") else "tv"] or 1
+                        if st.get("rds") and not st.get("pi_copy_of"): seen["rds"][f"{st.get('call') or st.get('pi')} {st['f_hz'] / 1e6:.1f}"] += 1
+                        if (st.get("hd") or {}).get("decoded"): seen["hd"][f"{st['f_hz'] / 1e6:.1f} {(st.get('hd') or {}).get('sis_name') or ''}".strip()] += 1
+                elif s.get("kind") == "tv" and "ch" in s:
+                    tuned["tv"][s["ch"]] += 1
+                    if s.get("class") in ("atsc1", "atsc3"): seen[s["class"]][s["ch"]] += 1
+    n_fm_caps = sum(1 for r in recs if any(s.get("kind") == "fm" for s in r["segments"]))
+    print(f"\nover {len(rounds)} rounds ({len(recs)} captures, {len(skips)} skipped): each station, captures that counted it / captures that tuned it")
+    for k in ("rds", "hd"):
         lst = sorted(seen[k].items(), key=lambda kv: (-kv[1], kv[0]))
-        print(f"  {k}: {len(lst)} -- " + ", ".join(f"{a}{(' ' + str(b)) if b else ''} {v}/{nk}" for (a, b), v in lst))
+        print(f"  {k}: {len(lst)} -- " + ", ".join(f"{a} {v}/{n_fm_caps}" for a, v in lst))
+    for k in ("atsc1", "atsc3"):
+        lst = sorted(seen[k].items(), key=lambda kv: (-kv[1], kv[0]))
+        print(f"  {k}: {len(lst)} -- " + ", ".join(f"ch{a} {v}/{tuned['tv'][a]}" for a, v in lst))
+    if skips:
+        print("  skipped: " + "; ".join(f"{r.get('iq_name')}: {r.get('skipped')}" for r in skips[-5:]))
 
 
 # ------------------------------------------------------------------------------------------------------ the daemon
@@ -511,16 +607,55 @@ def _selftest():
     assert a3["bootstraps"] == 2 and abs(a3["bootstrap_spacing_ms"][0] - 757_000 / B.FS_BS * 1e3) < 0.01, a3
     # 4. classification: the floor is the quietest channel of the band, the class follows
     segs = [dict(empty, kind="tv"), dict(pil, kind="tv", ch=23), dict(a3, kind="tv", ch=24), dict(cmb, kind="tv", ch=25)]
+    for s_ in segs: s_.pop("_psd", None)
     classify_tv(segs); cl = [s["class"] for s in segs]
     assert cl == ["empty", "atsc1", "atsc3", "empty"], cl
     c = counts_of([{"segments": segs}]); assert (c["atsc1"], c["atsc3"], c["tv_channels"]) == (1, 1, 4), c
     print(f"TV OK: empty/pilot/comb-alone/pilot-over-comb/bootstrap judged {cl}; the comb guard fired on its own case and passed a real pilot over a comb", flush=True)
+    # 4b. census2: the receiver-offset judge.  Three strong pilots on the receiver's trend (+4.2 ppm), a strong SPUR 19 kHz off on a
+    #     channel that also carries a WEAK on-trend pilot, and a channel with only a spur 12 kHz off.  The offset must come from the
+    #     three, the weak pilot must be found by the predicted-frequency search, and the lone spur must be an off-trend line, not ATSC 1.0
+    eps_true = 4.2
+    def chan(ch, parts):
+        c = 473e6 + 6e6 * (ch - 14); fc_ = c - TUNE_BELOW_HZ; fp_ = c - 3e6 + PILOT_OFF_HZ
+        z = noise()
+        for df, amp in parts: z = z + (amp * np.exp(2j * np.pi * (fp_ + df - fc_) * k / fs)).astype(np.complex64)
+        return analyse_tv(z, fs, fc_), fp_
+    js = []
+    for ch, parts in ((19, [("t", 0.02)]), (20, [("t", 0.02)]), (21, [("t", 0.02)]), (22, [(-19e3, 0.02), ("t", 3e-4)]), (23, [(12e3, 0.02)])):
+        c = 473e6 + 6e6 * (ch - 14); fp_ = c - 3e6 + PILOT_OFF_HZ
+        r_, _ = chan(ch, [(fp_ * eps_true * 1e-6 if df == "t" else df, amp) for df, amp in parts]); js.append(dict(r_, kind="tv"))
+    eps, src = judge_pilots(js)
+    got = [(s_["ch"], s_["pilot"]["found"], s_["pilot"]["off_trend_line"], s_["pilot"]["pred"]["db"]) for s_ in js]
+    print(f"  judge: receiver offset {eps:+.3f} ppm ({src}); (ch, found, off-trend line, pred dB) {got}", flush=True)
+    assert abs(eps - eps_true) < 0.1 and src.startswith("this capture (3 of 5"), (eps, src)
+    assert [g[1] for g in got] == [True, True, True, True, False] and [g[2] for g in got] == [False, False, False, False, True], got
+    assert all("_psd" not in s_ for s_ in js), "the private PSD must not reach the record"
+    js2 = [dict(chan(23, [(12e3, 0.02)])[0], kind="tv")]; e2, s2 = judge_pilots(js2)
+    assert e2 is None and js2[0]["pilot"]["unverified"] and js2[0]["pilot"]["found"], ("with no offset the wide rule stands, marked unverified", js2[0]["pilot"])
+    e3, s3 = judge_pilots([dict(chan(23, [(12e3, 0.02)])[0], kind="tv")], eps_hint_ppm=eps_true); assert e3 == eps_true and s3.startswith("earlier")
+    # 4c. the 64 kHz family: a comb whose lines are only the ODD harmonics (64 kHz apart, as at low harmonic numbers), one of them ON
+    #     the pilot frequency.  A 32 kHz-only family would let it through; the larger of the two must flag it
+    fc8 = 183e6 - TUNE_BELOW_HZ; fp8 = 183e6 - 3e6 + PILOT_OFF_HZ; z = noise()
+    for j in range(-45, 46):
+        fk = fp8 + j * 2 * COMB_HZ
+        if abs(fk - fc8) < 0.43 * fs: z = z + (0.01 * np.exp(2j * np.pi * (fk - fc8) * k / fs)).astype(np.complex64)
+    c64 = analyse_tv(z, fs, fc8)["pilot"]; c64.pop("_psd", None)
+    print(f"  64 kHz comb on the pilot: line {c64['db']} dB, family 32k {c64['comb_family_32k_db']} 64k {c64['comb_family_64k_db']}, is_comb {c64['is_comb']}", flush=True)
+    would32 = c64["comb_family_32k_db"] >= COMB_FAMILY_DB and c64["db"] - c64["comb_family_32k_db"] < PILOT_OVER_COMB_DB
+    assert c64["is_comb"] and not c64["found"] and not would32, ("the 64 kHz family must catch what the 32 kHz one alone misses", c64)
+    print("judge OK: offset from three agreeing pilots, a weak on-trend pilot found under a spur, a lone spur an off-trend line; no offset -> wide rule, unverified; a hint used; the 64 kHz family caught an odd-only comb the 32 kHz family missed", flush=True)
     # 5. RDS summary on hand-made groups: PI by majority, PS by segment, the 2-group rule
     pi = call_to_pi("WXRT"); ps = "WXRT-FM "
     g = [(i, [pi, (0 << 12) | (i % 4), 0, (ord(ps[2 * (i % 4)]) << 8) | ord(ps[2 * (i % 4) + 1])]) for i in range(9)] + [(99, [0x1234, 0x2000, 0, 0])]
     s = rds_summary(g); assert s["rds"] and s["pi"] == f"{pi:04X}" and s["call"] == "WXRT" and s["ps"] == ps and s["pi_groups"] == 9 and s["other_pis"] == {"1234": 1}, s
     assert not rds_summary(g[:1])["rds"] and rds_summary([])["n_groups"] == 0
     print(f"RDS summary OK: {s['call']} '{s['ps']}' from {s['pi_groups']} groups; one group is not RDS", flush=True)
+    rr = {"segments": [{"kind": "fm", "stations": [{"f_hz": 90_900_000, "level_db": 29.1, "rds": True, "pi": "4C5A"}, {"f_hz": 91_700_000, "level_db": 13.4, "rds": True, "pi": "4C5A"},
+                                                    {"f_hz": 94_300_000, "level_db": 10.7, "rds": True, "pi": "5A1B"}]}]}
+    dedupe_rds(rr); cc = counts_of([rr]); st2 = rr["segments"][0]["stations"]
+    assert st2[1].get("pi_copy_of") == 90_900_000 and "pi_copy_of" not in st2[0] and "pi_copy_of" not in st2[2] and (cc["rds"], cc["rds_freqs"]) == (2, 3), (st2, cc)
+    print("RDS dedupe OK: one PI on two frequencies counts once, at its strongest; 2 PIs on 3 frequencies", flush=True)
     # 6. end to end through a fake RAM-spool capture: an FM segment (a synthetic RDS station) and a TV segment, an int16 raw;
     #    the holder's one-raw rule, the free-space gate and the punch
     import rdsct
