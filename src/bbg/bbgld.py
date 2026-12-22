@@ -531,21 +531,24 @@ def rival_steerers(ps_text, self_pid=None):
 def phc2sys_is_follower(args):
     """True for a phc2sys that only READS a PHC and steers CLOCK_REALTIME (`-s <phc> -c CLOCK_REALTIME`, -c absent defaults to
     it): the REALTIME plan's follower, started after bbgld's first accepted correction (the lead + Bob, 2026-12-21).  It does
-    not touch the PHC, so it is no rival.  -a (automatic: may steer any PHC), -c naming anything but CLOCK_REALTIME, or a
-    phc2sys with no -s, stays a rival.  Found 2026-12-22 on TimeHat: a bbgld restarted with the follower running refused to
-    start and crash-looped for 90 s (the lead)."""
+    not touch the PHC, so it is no rival.  -a (automatic: may steer any PHC), ANY -c naming anything but CLOCK_REALTIME
+    (every -c is checked: linuxptp says "time sink devices", plural -- Caleb's review), -f (a config file this guard cannot
+    read), or a phc2sys with no -s, stays a rival.  Found 2026-12-22 on TimeHat: a bbgld restarted with the follower running
+    refused to start and crash-looped for 90 s (the lead)."""
     toks = args.split()
     try: i = next(k for k, t in enumerate(toks) if os.path.basename(t) == "phc2sys")
     except StopIteration: return False
     toks = toks[i + 1:]
     if any(re.fullmatch(r"-[A-Za-z]*a[A-Za-z]*", t) for t in toks): return False     # -a, or a cluster carrying it (-arr)
-    def opt(flag):
+    def opts(flag):
+        out = []
         for k, t in enumerate(toks):
-            if t == flag: return toks[k + 1] if k + 1 < len(toks) else ""
-            if t.startswith(flag) and len(t) > len(flag) and not t.startswith("--"): return t[len(flag):]
-        return None
-    src, dst = opt("-s"), opt("-c")
-    return bool(src) and (dst is None or dst == "CLOCK_REALTIME")
+            if t == flag: out.append(toks[k + 1] if k + 1 < len(toks) else "")
+            elif t.startswith(flag) and len(t) > len(flag) and not t.startswith("--"): out.append(t[len(flag):])
+        return out
+    if opts("-f"): return False
+    src, dst = opts("-s"), opts("-c")
+    return bool(src) and all(src) and all(c == "CLOCK_REALTIME" for c in dst)
 
 
 PLANT_GAIN = 0.9945        # ns/s of phase per ppb of adjfine (measured); the slew's drift trim needs it
@@ -3999,8 +4002,10 @@ def _selftest_daemon():
     fol = " 6789 /usr/sbin/phc2sys -s /dev/ptp0 -c CLOCK_REALTIME -O -37 -R 2 -S 0.1 -u 120 -m -q\n"
     assert rival_steerers(" PID ARGS\n" + fol, self_pid=999) == [], "the REALTIME follower is not a rival"
     assert rival_steerers(" PID ARGS\n 6790 phc2sys -s /dev/ptp0 -O -37\n", self_pid=999) == []           # -c defaults to REALTIME
+    assert rival_steerers(" PID ARGS\n 6792 phc2sys -s/dev/ptp0 -cCLOCK_REALTIME -O -37\n", self_pid=999) == []  # glued spellings
     for bad in ("phc2sys -s CLOCK_REALTIME -c /dev/ptp0 -O 37", "phc2sys -a -r -m", "phc2sys -s eth1 -c eth2",
-                "phc2sys -c /dev/ptp0", "/usr/sbin/phc2sys -arr"):
+                "phc2sys -c /dev/ptp0", "/usr/sbin/phc2sys -arr", "phc2sys -s /dev/ptp0 -c CLOCK_REALTIME -c /dev/ptp1",
+                "phc2sys -s /dev/ptp0 -cCLOCK_REALTIME -c/dev/ptp1", "phc2sys -f /etc/linuxptp/phc2sys.conf -s /dev/ptp0", "phc2sys -s"):
         assert len(rival_steerers(f" PID ARGS\n 6791 {bad}\n", self_pid=999)) == 1, bad
     print("  G. steer guard: ts2phc / phc2sys onto a PHC / -a -> REFUSED; REALTIME follower + clean -> allowed   PASS")
     # H. policy is data: a JSON file changes the survey weight on reload.
