@@ -167,6 +167,11 @@ same offset on all three epochs (dB over the local median at 0.5 Hz):
 
 ## ch22 now: −304.9 ppb, after a +857.5 ppb step in its frequency (2026-11-04)
 
+> ⚠ **AMENDED 2026-12-22 (Survey): "now" no longer holds. ch22 has stepped back to about −1194 ppb against GNSS [D]**:
+> −1107 ± 16 ppb against the mean of ch19 and ch24, in 20 captures on TimeHat's Airspy Mini 2E794CD7 [M, one receiver]. The
+> step-back date is unknown, between 11-04 and 12-22.
+> `2026-12-22-timehat-station-census-baseline-fob0.md`, *The pilots' frequencies*. This section is kept as the 11-04 record.
+
 **Where ch22 stands.** On 2026-11-04 15:40Z ch22's pilot (WLS-TV) reads **−158.02 Hz, −304.9 ppb from nominal**.
 - **That is a change from every earlier observation in this record.** It read −589 Hz on 09-01 (the Carrier Audit) and
   −601.97 to −602.47 Hz (about −1161 ppb) on 10-29 and 10-31. So its frequency **stepped +444.46 Hz = +857.5 ppb** at some time

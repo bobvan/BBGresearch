@@ -609,6 +609,14 @@ Survey's vocabulary, from `docs/carrier-viability-ledger.md`, which carries the 
     from −1.13 to −1.16 ppm (drifting slowly) through September and October (−1134 ppb on 09-01, −1149 on 09-26, −1161 on 10-29/31).
     Its PN511 field rate stepped with it (+859 ppb; X310, 0.1 s slices: tracking MEASURED, per-cell agreement at 10 ppb not met).
     That is the shared reference measured across a re-reference event, and a reminder that a SigClock can step.
+    ⚠ **AMENDED 2026-12-22 (Survey): ch22's pilot has stepped BACK, to about −1194 ppb [D]; the −304.9 above held on 11-04 and is
+    not current.** MEASURED on ONE receiver, TimeHat's Airspy Mini 2E794CD7 on the 46 cm whip at FoB0, in 20 captures 05:40–13:40Z
+    (6 MS/s, 22.9 Hz bins): ch22's pilot sits **−1107 ± 16 ppb (sd) from the mean of ch19 and ch24 in the same capture**, so the
+    Mini's offset cancels (ch19 and ch24 agree to −21 ± 22 ppb). Against GNSS it is DERIVED with bbgnd's field-sync rates for
+    those two (14:09Z: −94.48 and −79.97 ppb), taking their pilot and field rates as equal (≤ 2 ppb, above). The same method
+    reproduces the X310's 10-29 offsets for 12 other stations to 19 ppb rms (ch28 excepted). The step-back date is **unknown,
+    between 2026-11-04 and 2026-12-22**: no GNSS-referenced producer observes ch22 today (pn511 covers ch19/24/33; the X310 is
+    off). So a SigClock can step by ~1 ppm and back. `2026-12-22-timehat-station-census-baseline-fob0.md`.
   - **SigLocalCorr:** a BBG clock's own correction for a SigClock, from its own observations. Usable when bbgnd is
     unreachable.
   - **SigNetCorr:** bbgnd's correction for a SigClock, from every contributing clock. It replaces both "network
