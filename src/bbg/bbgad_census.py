@@ -54,7 +54,8 @@ for p in (HERE, os.path.join(ROOT, "tools"), os.path.join(ROOT, "tools", "hdfold
     if p not in sys.path: sys.path.append(p)
 import wms as _wms
 
-VERSION = "2026-12-22-census3"   # census3: an off-trend pilot on an OCCUPIED channel counts as ATSC 1.0, flagged (a precise carrier offset; the lead)
+VERSION = "2026-12-22-census4"   # census4: the receiver-offset memory is seeded at start from the arm's own records (bbgld restarts the arm every series cycle)
+# census3: census3: an off-trend pilot on an OCCUPIED channel counts as ATSC 1.0, flagged (a precise carrier offset; the lead)
 # census2   # census2: pilots judged against the receiver's own frequency offset; comb family at 32 AND 64 kHz; RDS counted by PI
 ARM_NAME = "census"
 RDS_S = float(os.environ.get("CENSUS_RDS_S", "4.0"))          # seconds of each FM channel given to the RDS decode
@@ -460,6 +461,14 @@ def summary(path, round_s=1800.0, round_offset_s=1500.0):
     for r in recs: rounds[slot(r)].append(r)
     for t in rounds:
         rejudge_census1(rounds[t])
+        e_r = [r["receiver_offset_ppm"] for r in rounds[t] if r.get("receiver_offset_ppm") is not None]
+        for r in rounds[t]:                                  # judged with no offset (first VHF after an arm restart): use the round's
+            if r.get("receiver_offset_ppm") is None and e_r:
+                tvs = [s for s in r["segments"] if s.get("kind") == "tv" and "pilot" in s]
+                for s in tvs:
+                    if s["pilot"].get("unverified") is not None: s["pilot"]["found"] = bool(s["pilot"].pop("unverified")) or bool(s["pilot"].get("found"))
+                eps, src = judge_pilots(tvs, float(np.median(e_r)))
+                r["receiver_offset_ppm"] = None if eps is None else round(eps, 3); r["receiver_offset_source"] = f"{src}; the round's, at summary"
         for r in rounds[t]:                                  # classification is a pure function of the stored fields: apply today's rule to every record
             classify_tv([s for s in r["segments"] if s.get("kind") == "tv" and "occ_db" in s]); dedupe_rds(r); r["counts"] = counts_of([r])
     print(f"{'round (Z)':<17} {'RDS':>4} {'HD':>4} {'A1':>4} {'A3':>4} | {'FM>=15':>6} {'RDSfq':>5} {'HDscr':>5} {'A1dec':>5} {'offtr':>5} {'occ':>4} {'TVch':>4}  ppm  items")
@@ -531,7 +540,29 @@ def is_fm_capture(meta):
     except Exception: return False
 
 
+def seed_eps_state(out_path, max_age_s=24 * 3600, now=None, log=print):
+    """Seed EPS_STATE from this arm's own recent records (receiver offsets estimated within a capture), so a restart does not leave
+    the next VHF capture, which has too few strong pilots of its own, with no offset.  MEASURED 2026-12-22 on TimeHat: bbgld's
+    series cycle restarts this arm every 90 min, and each first VHF capture after it ran with none (6 of 18).  Reads only; no new file."""
+    now = time.time() if now is None else now; n = 0
+    try:
+        with open(out_path, "rb") as fh:
+            fh.seek(0, 2); at = max(0, fh.tell() - 400_000); fh.seek(at)
+            lines = fh.read().decode(errors="replace").splitlines()[1 if at else 0:]     # a seek into the middle cuts the first line
+    except OSError:
+        return 0
+    for l in lines:
+        try: r = json.loads(l)
+        except ValueError: continue
+        if (r.get("receiver_offset_ppm") is not None and str(r.get("receiver_offset_source", "")).startswith("this capture")
+                and now - (r.get("t_done") or 0) <= max_age_s):
+            EPS_STATE[r.get("device") or "?"].append(float(r["receiver_offset_ppm"])); n += 1
+    if n: log(f"receiver offset seeded from {n} recent records: " + ", ".join(f"{d} {np.median(v):+.3f} ppm" for d, v in EPS_STATE.items()))
+    return n
+
+
 def run(sock_path, out_path, prefixes, workdir, ram_root, log=print):
+    if out_path: seed_eps_state(out_path, log=log)
     os.makedirs(workdir, exist_ok=True); os.makedirs(os.path.join(workdir, "nrsc5"), exist_ok=True)
     for fn in os.listdir(workdir):                       # a restart's leftovers: never held across a restart
         p = os.path.join(workdir, fn)
@@ -655,6 +686,16 @@ def _selftest():
     js2 = [dict(chan(23, [(12e3, 0.02)])[0], kind="tv")]; e2, s2 = judge_pilots(js2)
     assert e2 is None and js2[0]["pilot"]["unverified"] and js2[0]["pilot"]["found"], ("with no offset the wide rule stands, marked unverified", js2[0]["pilot"])
     e3, s3 = judge_pilots([dict(chan(23, [(12e3, 0.02)])[0], kind="tv")], eps_hint_ppm=eps_true); assert e3 == eps_true and s3.startswith("earlier")
+    with tempfile.TemporaryDirectory() as td_:                 # census4: the offset memory survives a restart through the arm's own records
+        op = os.path.join(td_, "census.jsonl"); t_ = time.time()
+        with open(op, "w") as fh:
+            for v, src_, age in ((4.25, "this capture (7 of 8 strong pilots)", 600), (4.27, "this capture (6 of 7 strong pilots)", 300),
+                                 (9.99, "earlier captures on this receiver", 200), (8.88, "this capture (3 of 3 strong pilots)", 90000)):
+                fh.write(json.dumps({"device": "airspy-T", "receiver_offset_ppm": v, "receiver_offset_source": src_, "t_done": t_ - age}) + "\n")
+            fh.write("{not json\n")
+        EPS_STATE.pop("airspy-T", None); n_ = seed_eps_state(op, now=t_, log=lambda *a: None)
+        assert n_ == 2 and list(EPS_STATE["airspy-T"]) == [4.25, 4.27], (n_, list(EPS_STATE["airspy-T"]))
+        EPS_STATE.pop("airspy-T", None)
     # 4c. the 64 kHz family: a comb whose lines are only the ODD harmonics (64 kHz apart, as at low harmonic numbers), one of them ON
     #     the pilot frequency.  A 32 kHz-only family would let it through; the larger of the two must flag it
     fc8 = 183e6 - TUNE_BELOW_HZ; fp8 = 183e6 - 3e6 + PILOT_OFF_HZ; z = noise()
