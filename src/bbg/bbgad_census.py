@@ -141,6 +141,19 @@ def shm_free_gb(path="/dev/shm"):
     except OSError: return None
 
 
+_OUT_LOCK = threading.Lock()
+def append_record(out_path, obj):
+    """One record -> ONE write(2) on an O_APPEND fd, under a lock (the lead, 2026-12-22): the FM and TV workers both append,
+    and a buffered text write of a record over the 8 KB buffer is several syscalls that can interleave between threads."""
+    line = (json.dumps(obj, default=str) + "\n").encode()
+    with _OUT_LOCK:
+        fd = os.open(out_path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+        try:
+            v = memoryview(line)
+            while v: v = v[os.write(fd, v):]
+        finally: os.close(fd)
+
+
 _libc = None
 def punch(path, upto_bytes):
     """Free a tmpfs file's pages below upto_bytes (fallocate PUNCH_HOLE | KEEP_SIZE): reads there return zeros afterwards, the
@@ -301,12 +314,15 @@ def process(iq_path, meta_path, out_path, workdir, held=False, log=print):
         else:
             r = {"fc_hz": fc, "kind": "other", "skipped": "not a census tune"}
         r.update(i=seg.get("i"), role=seg.get("role"), gains=gains, adc=lv); rec["segments"].append(r)
-        if held: r["punched"] = punch(iq_path, b * bps)
+        if held:   # the hold is a hardlink: punch only once ours is the LAST name, so no other reader of the inode sees zeros
+            try: nl = os.stat(iq_path).st_nlink
+            except OSError: nl = None
+            r["punched"] = punch(iq_path, b * bps) if nl == 1 else f"deferred (st_nlink {nl}: the spool name still exists)"
     classify_tv(tv)
     rec["elapsed_s"] = round(time.monotonic() - t0, 1); rec["t_done"] = time.time()
     rec["counts"] = counts_of([rec])
     if out_path:
-        with open(out_path, "a") as fh: fh.write(json.dumps(rec, default=str) + "\n")
+        append_record(out_path, rec)
     c = rec["counts"]
     log(f"{rec['iq_name']}: {rec['elapsed_s']} s; FM {c['fm_stations']} stations >= {FM_LEVEL_DB:.0f} dB, RDS {c['rds']}, HD {c['hd_decoded']} decoded "
         f"of {c['hd_screened']} screened; TV ATSC 1.0 {c['atsc1']} ({c['atsc1_decodable']} at a decodable level), ATSC 3.0 {c['atsc3']}, "
@@ -381,7 +397,14 @@ class Holder:
             fr = shm_free_gb(os.path.dirname(iq))
             if fr is not None and fr < SHM_MIN_FREE_GB: return None, f"/dev/shm free {fr:.2f} GB < {SHM_MIN_FREE_GB} GB"
             dst = os.path.join(self.workdir, os.path.basename(iq)); dm = os.path.join(self.workdir, os.path.basename(meta))
-            os.link(iq, dst); shutil.copyfile(meta, dm); self.busy = True
+            try:
+                os.link(iq, dst); shutil.copyfile(meta, dm)
+            except BaseException:
+                for p in (dst, dm):
+                    try: os.remove(p)
+                    except OSError: pass
+                raise
+            self.busy = True
             return (dst, dm), None
     def release(self, paths):
         with self.lock:
@@ -405,7 +428,7 @@ def run(sock_path, out_path, prefixes, workdir, ram_root, log=print):
     def skip(cap, why):
         log(f"SKIP {os.path.basename(cap.get('iq', '?'))}: {why}")
         if out_path:
-            with open(out_path, "a") as fh: fh.write(json.dumps({"arm": ARM_NAME, "version": VERSION, "iq_name": os.path.basename(cap.get("iq", "")), "item": cap.get("item"), "skipped": why, "t": time.time()}) + "\n")
+            append_record(out_path, {"arm": ARM_NAME, "version": VERSION, "iq_name": os.path.basename(cap.get("iq", "")), "item": cap.get("item"), "skipped": why, "t": time.time()})
     def fm_worker():
         while True:
             cap, paths, held = q_fm.get()
@@ -438,6 +461,7 @@ def run(sock_path, out_path, prefixes, workdir, ram_root, log=print):
                 if not holder.in_ram(cap["iq"]): q_fm.put((cap, (cap["iq"], cap["meta"]), False)); continue
                 try: paths, why = holder.link(cap["iq"], cap["meta"])
                 except FileNotFoundError: paths, why = None, "expired before it could be linked"
+                except OSError as e: paths, why = None, f"link failed: {type(e).__name__}: {e}"
                 if paths: q_fm.put((cap, paths, True))
                 else: skip(cap, why)
             log("bbgld closed the connection; retry in 5 s"); time.sleep(5)
