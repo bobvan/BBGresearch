@@ -22,12 +22,18 @@ The question here: **does the census Mini's state move the cold-start Mini's com
 
 - **Host:** TimeHat, from the rebuild to the end of the overnight cold-start series, 2026-12-22 04:48–13:58Z.
   - i226 PHC.
-  - Pins `2 0 / 1 0 / 0 0 / 2 1`, re-established by the series at the start of each of its six cycles.
+  - Pins `2 0 / 1 0 / 0 0 / 2 1`, released and re-established twice per cycle over six cycles: by the series at the
+    start of each cycle, and by bbgld at each cycle's remote step (`watermark_reprove`; six `released` and six
+    `established` events in the remote-events logs, and six `RE-ESTABLISHED` lines in bbgld's journal) [M]. So the comb
+    epoch moved twice per cycle. That does not touch the within-capture step test below, and `comb_minus_bridge` is
+    measured within a capture, so the epoch does not enter it.
   - Both Minis on stock firmware (`v1.0.0-rc10`) at 6 MS/s.
 - **Cold-start Mini** (2E9C7DD7):
   - one capture every 5 minutes, about 40 s long;
   - segments: Q 30.048 MHz, X 105.5 MHz (13 s), Q, X 207 MHz, Q;
-  - gains fixed at LNA 11, mixer 8, VGA 5.
+  - gains fixed per segment, the same in all 107 new-chain captures [M]: Q, X 105.5 MHz, Q2 and Q3 at LNA 11, mixer 8,
+    VGA 5; X 207 MHz at LNA 14, mixer 8, VGA 5. The 207 MHz control compares 207 against itself, so its different LNA
+    gain does not enter.
 - **Census Mini** (2E794CD7), in three states:
   - unopened until 05:07:16Z;
   - opened but idle from 05:07:16Z to 05:16:28Z, and again after each cycle restart until the cold start's first decision;
