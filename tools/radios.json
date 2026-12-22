@@ -144,6 +144,14 @@
    "range": "not yet read from the device; the vendor's figure for the Mini is 24 - 1700 MHz at 6 or 3 MS/s (from memory, unchecked).",
    "traps": "MEASURED 2026-12-18 on TimeHat (Caleb, airspy_stream.py through libairspy 1.0.10, one stream, PHC-counted, 6 MS/s): SOME airspy_set_freq calls lose EXACTLY 8,192 samples (test 3, PPS against comb: 8192.07 and 8192.03; 3 of 6 retunes that morning, also on a retune to the SAME frequency), silently to libairspy's dropped_samples. wms locates the lost blocks per capture by comb-at-X / closure and corrects the count (retune_correction method count); a capture whose loss cannot be located is refused. The earlier 'no retune shift (0 +-5 ns)' came from runs where the race did not fire. With no loss the Hermite carry across a 1 s excursion closes on the comb at 207 MHz to 0.0 ns (per-block sd 3.3 ns). Comb at 30.048 MHz +30 dB and PPS slot 24-26 dB at LNA 11 / mixer 8 / VGA 5 on the 3 m whip feed. Shares USB vendor and product ids with the R2 (airspy-2E596AD7): ALWAYS open by serial, never by index. No hardware timestamps. Assume the R2's start-up transient until shown otherwise (skip the first samples). Capture to /dev/shm only on clkPoC3, sized against free memory. (USB-2 sample loss on clkPoC3 was never tested; on TimeHat through libairspy the transport is counted on every capture, above.) FULL SCALE as for the R2: +-32768 in INT16; clip from -t 4. MEASURED 2026-12-03 on the test leg at 91 MHz (a strong FM station): converter peak 0.009 / 0.042 / 0.70 of full scale at gains 0/5/10 (each), no sample at the rails."
   },
+  "airspy-2E794CD7": {
+   "kind": "airspy",
+   "lock": ".radio-airspy-2E794CD7.lock",
+   "resource": "usb:1d50:60a1 serial=0x637862DC2E794CD7 (airspy_rx -s 0x637862DC2E794CD7)",
+   "desc": "Airspy Mini (Bob's identification; the USB descriptor reads only 'AIRSPY SN:637862DC2E794CD7', declared 500 mA), TimeHat's SECOND Mini, fitted in Bob's mobile rebuild (2026-12-22): both Minis are fed one watermark through a resistive splitter, with a 46 cm whip on a window ledge. Serial read from sysfs (bus 1 port 1) before the device was ever opened. Not yet baselined: firmware, sample rates and gain response to be read under this lock. First role: the station census (Survey's bbgad_census), never the cold start's KF.",
+   "range": "not yet read from the device; the vendor's figure for the Mini is 24 - 1700 MHz at 6 or 3 MS/s (from memory, unchecked).",
+   "traps": "ASSUMED the same as airspy-2E9C7DD7's (same model): some airspy_set_freq calls lose exactly 8,192 samples silently; ALWAYS open by serial, never by index (three Airspys share 1d50:60a1); skip the start-up transient. Two Minis on one resistive splitter can see each other's LO and clock leakage: an A/B of the other Mini's capture against this one's streaming state is owed (the lead, 2026-12-22)."
+  },
   "rspduo-24051EF434": {
    "kind": "sdrplay",
    "lock": ".radio-rspduo-24051EF434.lock",
