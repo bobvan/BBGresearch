@@ -41,7 +41,7 @@ RAM (the lead, MEASURED on TimeHat 2026-12-22: /dev/shm 4.0 GB, bbgld's RAM spoo
   * a MemAvailable gate before every heavy step (the arms' rule), recorded.
 
     bbgad_census.py --sock /run/bbgld/bbgad.sock --out /var/lib/bbgld/census.jsonl [--items census] [--work /dev/shm/bbgad-census]
-    bbgad_census.py --summary /var/lib/bbgld/census.jsonl [--round-s 1800]      # the four counts per round, and over the night
+    bbgad_census.py --summary /var/lib/bbgld/census.jsonl [--round-s 1800] [--round-offset-s 1500]   # the four counts per round, and over the night
     bbgad_census.py --file CAPTURE.cs16 [--meta SIDECAR] [--out F]              # one capture by hand (a diagnosis, not the census)
     bbgad_census.py --selftest                                                  # synthetic; touches no radio and no bbgld
 """
@@ -54,7 +54,8 @@ for p in (HERE, os.path.join(ROOT, "tools"), os.path.join(ROOT, "tools", "hdfold
     if p not in sys.path: sys.path.append(p)
 import wms as _wms
 
-VERSION = "2026-12-22-census2"   # census2: pilots judged against the receiver's own frequency offset; comb family at 32 AND 64 kHz; RDS counted by PI
+VERSION = "2026-12-22-census3"   # census3: an off-trend pilot on an OCCUPIED channel counts as ATSC 1.0, flagged (a precise carrier offset; the lead)
+# census2   # census2: pilots judged against the receiver's own frequency offset; comb family at 32 AND 64 kHz; RDS counted by PI
 ARM_NAME = "census"
 RDS_S = float(os.environ.get("CENSUS_RDS_S", "4.0"))          # seconds of each FM channel given to the RDS decode
 RDS_TRY_DB = float(os.environ.get("CENSUS_RDS_TRY_DB", "6.0"))   # channel level at or over which an RDS decode is tried
@@ -297,8 +298,13 @@ def classify_tv(segs):
     for s in segs:
         if "occ_db" not in s: continue
         s["floor_db"] = round(floors[s["band"]], 2); s["occ_over_floor_db"] = round(s["occ_db"] - floors[s["band"]], 2)
+        pl = s.get("pilot") or {}; s.pop("atsc1_basis", None)
         if s.get("bootstraps"): s["class"] = "atsc3"
-        elif s["pilot"].get("found"): s["class"] = "atsc1"
+        elif pl.get("found"): s["class"] = "atsc1"; s["atsc1_basis"] = "pilot on the receiver's trend" if pl.get("eps_ppm") is not None else "pilot, receiver offset unknown"
+        elif pl.get("off_trend_line") and not pl.get("is_comb") and s["occ_over_floor_db"] >= OCC_MIN_DB:
+            # the lead (2026-12-22): a station on an FCC precise carrier offset puts its pilot kHz off nominal, so off the trend; what
+            # separates it from a spur or comb line is a channel that is OCCUPIED.  Counted, and flagged with its offset from the trend
+            s["class"] = "atsc1"; s["atsc1_basis"] = f"off-trend pilot on an occupied channel ({(pl.get('pred') or {}).get('res_hz')} Hz from the trend at the prediction; wide peak {pl.get('f_off_hz')} Hz from nominal): a precise offset?"
         elif s["occ_over_floor_db"] >= OCC_MIN_DB: s["class"] = "occupied"
         else: s["class"] = "empty"
         s["decodable_level"] = bool(s["class"] in ("atsc1", "atsc3") and s["occ_over_floor_db"] >= DECODABLE_DB)
@@ -408,7 +414,7 @@ def dedupe_rds(rec):
 def counts_of(recs):
     """The four counts (and context) over the segments of the given records, each station or channel counted once (by frequency):
     a station counts if ANY of the records found it."""
-    fm, rds, hds, hdd, a1, a1d, a3, occ, tvc, rdsf, offt = set(), set(), set(), set(), set(), set(), set(), set(), set(), set(), set()
+    fm, rds, hds, hdd, a1, a1d, a3, occ, tvc, rdsf, offt, a1o = set(), set(), set(), set(), set(), set(), set(), set(), set(), set(), set(), set()
     for r in recs:
         for s in r["segments"]:
             if s.get("kind") == "fm":
@@ -421,8 +427,9 @@ def counts_of(recs):
                 tvc.add(s["ch"]); {"atsc1": a1, "atsc3": a3, "occupied": occ}.get(s["class"], set()).add(s["ch"])
                 if s["class"] == "atsc1" and s.get("decodable_level"): a1d.add(s["ch"])
                 if (s.get("pilot") or {}).get("off_trend_line"): offt.add(s["ch"])
+                if s["class"] == "atsc1" and str(s.get("atsc1_basis", "")).startswith("off-trend"): a1o.add(s["ch"])
     return {"fm_stations": len(fm), "rds": len(rds), "hd_screened": len(hds), "hd_decoded": len(hdd), "atsc1": len(a1), "atsc1_decodable": len(a1d),
-            "atsc3": len(a3), "occupied": len(occ), "tv_channels": len(tvc), "rds_freqs": len(rdsf), "pilot_lines_off_trend": len(offt)}
+            "atsc3": len(a3), "occupied": len(occ), "tv_channels": len(tvc), "rds_freqs": len(rdsf), "pilot_lines_off_trend": len(offt), "atsc1_off_trend": len(a1o)}
 
 
 def rejudge_census1(recs):
@@ -437,19 +444,24 @@ def rejudge_census1(recs):
         classify_tv([s for s in r["segments"] if s.get("kind") == "tv"]); dedupe_rds(r); r["counts"] = counts_of([r])
 
 
-def summary(path, round_s=1800.0):
-    """Per round (the iq_name's grid slot, floored to round_s): the four counts from that round's captures; then per station, the
+def summary(path, round_s=1800.0, round_offset_s=1500.0):
+    """Per round (the iq_name's grid slot, floored to round_s after subtracting round_offset_s, so that one round is the FM item at
+    +1560 s and the TV items at +300/600/900 s of the NEXT half hour, :26 to :45 and :56 to :15): the four counts from that round's captures; then per station, the
     number of captures that counted it over the number that tuned it."""
     import calendar
     allr = [json.loads(l) for l in open(path) if l.strip()]
     recs = [r for r in allr if "segments" in r]; skips = [r for r in allr if "segments" not in r]
     def slot(r):
         s = (r.get("iq_name") or "")[:15]
-        try: return int(calendar.timegm(time.strptime(s, "%Y%m%dT%H%M%S")) // round_s * round_s)
-        except ValueError: return int((r.get("t_done") or r.get("t") or 0) // round_s * round_s)
+        try: t = calendar.timegm(time.strptime(s, "%Y%m%dT%H%M%S"))
+        except ValueError: t = r.get("t_done") or r.get("t") or 0
+        return int((t - round_offset_s) // round_s * round_s + round_offset_s)
     rounds = collections.defaultdict(list)
     for r in recs: rounds[slot(r)].append(r)
-    for t in rounds: rejudge_census1(rounds[t])
+    for t in rounds:
+        rejudge_census1(rounds[t])
+        for r in rounds[t]:                                  # classification is a pure function of the stored fields: apply today's rule to every record
+            classify_tv([s for s in r["segments"] if s.get("kind") == "tv" and "occ_db" in s]); dedupe_rds(r); r["counts"] = counts_of([r])
     print(f"{'round (Z)':<17} {'RDS':>4} {'HD':>4} {'A1':>4} {'A3':>4} | {'FM>=15':>6} {'RDSfq':>5} {'HDscr':>5} {'A1dec':>5} {'offtr':>5} {'occ':>4} {'TVch':>4}  ppm  items")
     seen = collections.defaultdict(collections.Counter); tuned = collections.defaultdict(collections.Counter)
     for t in sorted(rounds):
@@ -468,6 +480,7 @@ def summary(path, round_s=1800.0):
                 elif s.get("kind") == "tv" and "ch" in s:
                     tuned["tv"][s["ch"]] += 1
                     if s.get("class") in ("atsc1", "atsc3"): seen[s["class"]][s["ch"]] += 1
+                    if s.get("class") == "atsc1" and str(s.get("atsc1_basis", "")).startswith("off-trend"): seen["atsc1_off_trend"][s["ch"]] += 1
     n_fm_caps = sum(1 for r in recs if any(s.get("kind") == "fm" for s in r["segments"]))
     print(f"\nover {len(rounds)} rounds ({len(recs)} captures, {len(skips)} skipped): each station, captures that counted it / captures that tuned it")
     for k in ("rds", "hd"):
@@ -476,6 +489,9 @@ def summary(path, round_s=1800.0):
     for k in ("atsc1", "atsc3"):
         lst = sorted(seen[k].items(), key=lambda kv: (-kv[1], kv[0]))
         print(f"  {k}: {len(lst)} -- " + ", ".join(f"ch{a} {v}/{tuned['tv'][a]}" for a, v in lst))
+    if seen["atsc1_off_trend"]:
+        print("  of the atsc1, counted on an OCCUPIED channel with the pilot off the receiver's trend (a precise offset?): "
+              + ", ".join(f"ch{a} {v}/{tuned['tv'][a]}" for a, v in sorted(seen["atsc1_off_trend"].items())))
     if skips:
         print("  skipped: " + "; ".join(f"{r.get('iq_name')}: {r.get('skipped')}" for r in skips[-5:]))
 
@@ -631,6 +647,11 @@ def _selftest():
     assert abs(eps - eps_true) < 0.1 and src.startswith("this capture (3 of 5"), (eps, src)
     assert [g[1] for g in got] == [True, True, True, True, False] and [g[2] for g in got] == [False, False, False, False, True], got
     assert all("_psd" not in s_ for s_ in js), "the private PSD must not reach the record"
+    occd = [dict(js[4], band="uhf", occ_db=js[4]["occ_db"] + 9.0), dict(js[4], band="uhf"), dict(js[0], band="uhf", occ_db=js[0]["occ_db"] - 1.0)]
+    occd[0]["ch"], occd[1]["ch"], occd[2]["ch"] = 30, 31, 19
+    classify_tv(occd)
+    assert [x["class"] for x in occd] == ["atsc1", "empty", "atsc1"] and occd[0]["atsc1_basis"].startswith("off-trend") and occd[2]["atsc1_basis"].startswith("pilot on"), [(x["class"], x.get("atsc1_basis")) for x in occd]
+    assert counts_of([{"segments": [dict(x, kind="tv") for x in occd]}])["atsc1_off_trend"] == 1
     js2 = [dict(chan(23, [(12e3, 0.02)])[0], kind="tv")]; e2, s2 = judge_pilots(js2)
     assert e2 is None and js2[0]["pilot"]["unverified"] and js2[0]["pilot"]["found"], ("with no offset the wide rule stands, marked unverified", js2[0]["pilot"])
     e3, s3 = judge_pilots([dict(chan(23, [(12e3, 0.02)])[0], kind="tv")], eps_hint_ppm=eps_true); assert e3 == eps_true and s3.startswith("earlier")
@@ -713,11 +734,12 @@ def main():
     ap.add_argument("--items", default="census", help="comma-separated item-id prefixes")
     ap.add_argument("--work", default="/dev/shm/bbgad-census"); ap.add_argument("--ram-spool", default="/dev/shm/bbgld-spool")
     ap.add_argument("--summary", metavar="CENSUS_JSONL"); ap.add_argument("--round-s", type=float, default=1800.0)
+    ap.add_argument("--round-offset-s", type=float, default=1500.0, help="rounds start this far into the grid (default: a minute before census-fm's +1560 s)")
     ap.add_argument("--file", metavar="CAPTURE"); ap.add_argument("--meta", metavar="SIDECAR", help="with --file: the sidecar, if not beside the raw")
     ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args()
     if a.selftest: return _selftest()
-    if a.summary: return summary(a.summary, a.round_s)
+    if a.summary: return summary(a.summary, a.round_s, a.round_offset_s)
     if a.file:
         wd = tempfile.mkdtemp(prefix="census_file_", dir="/dev/shm" if os.path.isdir("/dev/shm") else None)
         try: process(a.file, a.meta or (os.path.splitext(a.file)[0] + ".json"), a.out if a.out != "/var/lib/bbgld/census.jsonl" else None, wd, held=False)
