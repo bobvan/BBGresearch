@@ -1,0 +1,27 @@
+# Observe-only RTC frequency-witness reader (src/bbg/bbgad_rtc.py; the lead, 2026-12-22, Bob's go the same day).
+# Runs as the ordinary user: it reads only sysfs, never /dev/rtcN (single-open) and never the PHC, and writes only its
+# own log (~13 B/s).  Deployed as a copy of the committed file at ~/bbg/rtcw/bbgad_rtc.py with its commit in
+# ~/bbg/rtcw/VERSION; it moves into the prod tree as bbgad@rtc when it starts feeding bbgld.
+[Unit]
+Description=BBG observe-only RTC frequency-witness reader
+# Start BEFORE any time daemon corrects REALTIME (alpha, 2026-12-22): the first edges of a boot, timed against RAW (which
+# no daemon steps or slews), are what measure the RTC's error accumulated while powered off, whether the daemon later
+# steps or slews.  It needs only sysfs and /home.
+After=local-fs.target
+Before=time-sync.target ntpsec.service chrony.service
+
+[Service]
+# notify: READY is sent after the FIRST reading of a boot (or its first error), so Before= holds the time daemons until a
+# reading exists rather than until the fork (alpha).  The timeout bounds what a hang could cost the boot.
+Type=notify
+TimeoutStartSec=15
+User=bob
+ExecStart=/usr/bin/python3 -u /home/bob/bbg/rtcw/bbgad_rtc.py --out /home/bob/bbg/rtcw/log --cadence 30
+Restart=always
+RestartSec=30
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/home/bob/bbg/rtcw/log
+
+[Install]
+WantedBy=multi-user.target
