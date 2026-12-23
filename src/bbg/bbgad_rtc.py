@@ -12,8 +12,10 @@ What it touches, and what it deliberately does not:
   * NEVER opens /dev/rtcN.  That device is single-open, and a reader holding it would block the writer (bbgld, later);
   * NEVER reads the PHC.  A PHC read inside ~1 ms of an adjtime may truncate the step (H-SW-14, a hypothesis under test),
     and the PHC's history comes from bbgld's own logs (the applied adj) anyway;
-  * cannot see a SMALL write: the kernel's 11-minute copy moves the phase by only the drift since the last copy (ms), inside
-    the window, so it shows as a phase step, not a refind.  Hence the kernel sync flag in every record;
+  * the kernel's 11-minute copy (active while the sync flag is clear) moves the edge by the drift since the last copy.  For
+    a SLOW RTC (slower than ~23 ppm, 15 ms / 659 s) the edge jumps EARLIER than the window: a refind, cause "early", with
+    step_ms = the drift, i.e. a measurement.  For a FAST or slightly slow RTC it lands inside the window and shows only as a
+    phase step, found offline in the phase residuals (Caleb's review, 2026-12-22).  Fit the free rate piecewise between copies;
   * writes to no clock, and never changes RTC charging: it RECORDS charging_voltage and flags non-zero (the cells fitted
     are not rechargeable), detecting, never repairing.
 
@@ -28,9 +30,9 @@ serial itself, plus the RTC driver's name.  Disk: ~400 B per record at 30 s, ~13
 
     bbgad_rtc.py --out DIR [--rtc rtc0] [--cadence 30]       bbgad_rtc.py --once       bbgad_rtc.py --selftest
 """
-import argparse, ctypes, ctypes.util, glob, hashlib, json, math, os, random, socket, subprocess, sys, time
+import argparse, collections, ctypes, ctypes.util, glob, hashlib, json, math, os, random, socket, subprocess, sys, time
 
-VERSION = "2026-12-22-observe"
+VERSION = "2026-12-22-observe-2"
 NS = 1_000_000_000
 
 
@@ -42,8 +44,9 @@ class Witness:
     def __init__(self, read, clock, sleep, cadence_s=30.0):
         self.read, self.clock, self.sleep, self.cadence = read, clock, sleep, cadence_s
         self.last = None          # (edge_raw_ns, value) of the last edge found
-        self.rate = 0.0           # PREDICTOR's RTC rate against RAW (+ = RTC fast): a smoothed pair rate, for the window only
-        self.rate_n = 0
+        self.rate = 0.0           # PREDICTOR's RTC rate against RAW (+ = RTC fast), for the window and step_ms: the MEDIAN
+        self.pairs = collections.deque(maxlen=41)  # of the last 41 pair rates (~20 min, about +-4 ppm), which one in-window
+                                                   # step (a fast RTC's kernel copy) cannot move
 
     def _poll(self, stop_raw):
         """Poll until the value steps by exactly one, or the clock passes stop_raw (-> None).  A step by anything else
@@ -51,6 +54,8 @@ class Witness:
         prev, n, jumps = None, 0, 0
         while True:
             a = self.clock(); v = self.read(); b = self.clock(); n += 1
+            if n == 1:
+                self.first_value = v
             if prev is not None:
                 if v == prev[1] + 1:
                     lo = prev[0]
@@ -68,7 +73,7 @@ class Witness:
 
     def observe(self):
         """One edge, about `cadence` after the last.  Returns the edge dict (with refind and rate_ppm) or None."""
-        refind, e = False, None
+        refind, cause, e, p, wake_late_ms = False, None, None, None, None
         if self.last is not None:
             v0 = self.last[1]
             w = v0 + max(1, round(self.cadence))
@@ -79,25 +84,39 @@ class Witness:
                 if p - before > self.clock()[0] + 1_000_000:
                     break
                 w += 1
-            self.sleep((p - before - self.clock()[0]) / NS)
+            target = p - before
+            self.sleep((target - self.clock()[0]) / NS)
+            wake_late_ms = round((self.clock()[0] - target) / 1e6, 3)
             e = self._poll(p + after)
             if e is None or e["value"] != w:
+                # WHY the window missed (Caleb's review): the window opened past the edge because we woke late; the
+                # edge came EARLY (first read already shows w: a slow RTC's kernel copy jumps the edge earlier by the
+                # drift since the last copy); it came LATE (no step by p + after); or the value JUMPED (a write mid-poll)
+                if wake_late_ms > before / 1e6 - 1.0:
+                    cause = "wake_late"
+                elif self.first_value >= w:
+                    cause = "early"
+                elif e is None:
+                    cause = "late"
+                else:
+                    cause = "jump"
                 refind, e = True, None
         if e is None:
             e = self._poll(self.clock()[0] + int(1.3 * NS))
         if e is None:
             self.last = None
             return None
+        step_ms = round((e["raw"] - self.predict(e["value"])) / 1e6, 3) if refind else None   # found minus predicted, RAW
         rate_ppm = None
         if self.last is not None and not refind:
             dv, draw = e["value"] - self.last[1], e["raw"] - self.last[0]
             if dv >= 10:
                 r = dv * NS / draw - 1.0
-                self.rate = r if self.rate_n == 0 else 0.8 * self.rate + 0.2 * r
-                self.rate_n += 1
+                self.pairs.append(r)
+                self.rate = sorted(self.pairs)[len(self.pairs) // 2]
                 rate_ppm = round(r * 1e6, 3)   # the PAIR rate: about +-25 ppm at 30 s (0.5 ms per edge); fit many edges offline
         self.last = (e["raw"], e["value"])
-        e.update(refind=refind, rate_ppm=rate_ppm)
+        e.update(refind=refind, cause=cause, step_ms=step_ms, wake_late_ms=wake_late_ms, rate_ppm=rate_ppm)
         return e
 
 
@@ -127,7 +146,8 @@ def kernel_sync():
     if _libc is None:
         _libc = ctypes.CDLL(ctypes.util.find_library("c"), use_errno=True)
     t = _TX(); _libc.adjtimex(ctypes.byref(t))
-    return {"unsync": bool(t.status & 0x40), "kern_freq_ppm": round(t.freq / 65536, 4), "maxerr_us": t.maxerror}
+    return {"unsync": bool(t.status & 0x40), "kern_freq_ppm": round(t.freq / 65536, 4), "tick_us": t.tick,
+            "maxerr_us": t.maxerror}
 
 
 def _rd(p):
@@ -159,8 +179,9 @@ def temps():
 
 def battery(rtc):
     d = "/sys/class/rtc/" + rtc
-    b, c = _rd(d + "/battery_voltage"), _rd(d + "/charging_voltage")
+    b, c, o = _rd(d + "/battery_voltage"), _rd(d + "/charging_voltage"), _rd(d + "/offset")
     out = {}
+    if o is not None and o.lstrip("-").isdigit(): out["rtc_offset_ppb"] = int(o)   # the RTC's trim, where the driver has one
     if b and b.isdigit(): out["batt_uv"] = int(b)
     if c and c.isdigit():
         out["chg_uv"] = int(c)
@@ -182,13 +203,14 @@ def header(rtc, cadence, here):
     up = _rd("/proc/uptime")
     return dict(kind="start", v=1, version=VERSION, script_sha256=sha, commit=commit, host=socket.gethostname(),
                 kernel=os.uname().release, boot_id=_rd("/proc/sys/kernel/random/boot_id"),
-                uptime_s=float(up.split()[0]) if up else None, cadence_s=cadence, **identity(rtc))
+                uptime_s=float(up.split()[0]) if up else None, cadence_s=cadence,
+                clocksource=_rd("/sys/devices/system/clocksource/clocksource0/current_clocksource"), **identity(rtc))
 
 
 def record(e, rtc):
     r = dict(kind="edge", v=1, value=e["value"], t_raw_ns=e["raw"], t_rt_ns=e["rt"], half_us=round(e["half_ns"] / 1e3, 1),
              phase_ms=round(phase_ms(e["rt"], e["value"]), 4), reads=e["reads"], jumps=e["jumps"], refind=e["refind"],
-             rate_ppm=e["rate_ppm"])
+             cause=e["cause"], step_ms=e["step_ms"], wake_late_ms=e["wake_late_ms"], rate_ppm=e["rate_ppm"])
     r.update(kernel_sync()); r["temps"] = temps(); r.update(battery(rtc))
     return r
 
@@ -209,7 +231,7 @@ def real_clock():
 def run(a):
     here = os.path.dirname(os.path.abspath(__file__))
     wit = Witness(real_read(a.rtc), real_clock, lambda s: time.sleep(max(0.0, s)), a.cadence)
-    day, f = None, None
+    day, f, seq = None, None, 0
     while True:
         try:
             e = wit.observe()
@@ -225,6 +247,7 @@ def run(a):
             os.makedirs(a.out, exist_ok=True)
             f = open(os.path.join(a.out, f"rtcw-{d}.jsonl"), "a", buffering=1)
             f.write(json.dumps(header(a.rtc, a.cadence, here)) + "\n"); day = d
+        seq += 1; rec["seq"] = seq
         f.write(json.dumps(rec) + "\n")
         if rec["kind"] != "edge":
             time.sleep(a.cadence)
@@ -244,7 +267,8 @@ class _SimRTC:
     def clock(self): self.now += 300; return self.now, self.now + self.E * NS
     def read(self):
         t = self.now + self.rng.uniform(0, self.lat); self.now += self.lat; return self.value_at(t)
-    def sleep(self, s): self.now += int(max(0.0, s) * NS)
+    overshoot_ns = 0
+    def sleep(self, s): self.now += int(max(0.0, s) * NS) + self.overshoot_ns
 
 
 def selftest():
@@ -262,18 +286,32 @@ def selftest():
     rates = [e["rate_ppm"] for e in edges if e["rate_ppm"] is not None]
     assert len(rates) == 12 and all(abs(r - 48.0) < 80 for r in rates), rates         # a 30 s pair: +-25 ppm-class
     assert abs(sum(rates) / len(rates) - 48.0) < 10, rates
-    # a SMALL write (6.6 ms, what the kernel's 11-minute copy leaves at 10 ppm) is INSIDE the window: no refind, only a
-    # phase step in the record.  That is a limit, named here, and why every record carries the kernel's sync flag.
-    ph0 = phase_ms(edges[-1]["rt"], edges[-1]["value"]); sim.ph += 6_600_000
+    # a FAST RTC's kernel copy jumps the edge LATER (here 30 ms, ~45 ppm x 659 s): INSIDE the window, so no refind, only a
+    # phase step in the record -- the named limit
+    ph0 = phase_ms(edges[-1]["rt"], edges[-1]["value"]); sim.ph -= 30_000_000
     e = w.observe()
-    assert e and not e["refind"] and abs(phase_ms(e["rt"], e["value"]) - ph0) > 3.0, e
-    # the safeguard FIRES: a kernel write moves the phase by 0.41 s -> the window misses -> full search, flagged
-    sim.ph += 0.41 * NS
+    assert e and not e["refind"] and e["cause"] is None and phase_ms(e["rt"], e["value"]) - ph0 > 25.0, e
+    w.observe()
+    # a SLOW RTC's kernel copy jumps the edge EARLIER by ~30 ms: the window opens after it -> refind, cause "early", and
+    # step_ms MEASURES the jump (Caleb's prediction for TimeHat and MadHat, made to fire here)
+    sim.ph += 30_000_000
     e = w.observe()
-    assert e and e["refind"] and e["rate_ppm"] is None, e
+    assert e and e["refind"] and e["cause"] == "early" and e["rate_ppm"] is None, e
+    assert abs(e["step_ms"] + 30.0) < 3.0, e["step_ms"]          # edge noise ~0.5 ms + predictor error
     assert abs(e["raw"] - sim.edge_of(e["value"])) <= e["half_ns"] + 1000
     e = w.observe()
     assert e and not e["refind"], "did not re-lock after a refind"
+    # a big LATE move (0.41 s later) -> refind, cause "late"
+    sim.ph -= 0.41 * NS
+    e = w.observe()
+    assert e and e["refind"] and e["cause"] == "late" and abs(e["step_ms"] - 410.0) < 3.0, e
+    w.observe()
+    # a late WAKE (a loaded Pi overshooting the 15 ms margin) is named as such, not mistaken for a phase move
+    sim.overshoot_ns = 25_000_000
+    e = w.observe(); sim.overshoot_ns = 0
+    assert e and e["refind"] and e["cause"] == "wake_late" and abs(e["step_ms"]) < 3.0, e
+    e = w.observe()
+    assert e and not e["refind"] and e["wake_late_ms"] < 1.0, e
     # ...and a write landing MID-POLL (the value steps by 5) is a jump, never an edge
     sim2 = _SimRTC(rate_ppm=0.0, phase0_ns=0.5 * NS, seed=2); w2 = Witness(sim2.read, sim2.clock, sim2.sleep)
     orig = sim2.read; state = {"n": 0}
@@ -295,8 +333,9 @@ def selftest():
     assert idn["board_key"] and "abcdef0123456789" not in json.dumps(idn) and idn["rtc_key"] is None, idn
     # charging is detected, never repaired
     assert "CHARGING_NONZERO" not in battery("rtc-does-not-exist")
-    print("selftest OK -- edges within their brackets, windowed polls < 60 reads, rate 48 ppm recovered, a phase move "
-          "FIRES refind and re-locks, a mid-poll write is a jump not an edge, phase wraps, no serial in the identity")
+    print("selftest OK -- edges within their brackets, windowed polls < 60 reads, rate 48 ppm recovered, a slow RTC's copy FIRES "
+          "refind 'early' with step_ms -30, a late move is 'late', a late wake is 'wake_late', a fast RTC's copy is a "
+          "step only, re-locks, a mid-poll write is a jump not an edge, phase wraps, no serial in the identity")
     return 0
 
 
