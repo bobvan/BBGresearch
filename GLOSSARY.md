@@ -650,6 +650,25 @@ Survey's vocabulary, from `docs/carrier-viability-ledger.md`, which carries the 
   stability (GPS-locked ATSC 3.0 against free-running HD exciters), so the ensemble rate rides on the locked stations, and in a
   metro-wide GNSS loss those drift too: the paper clock transfers UTC via GPS across the denial boundary and does not replace it
   (the charter's point restated). **"Desk" is RETIRED** for the whole; the entry below keeps the mechanism and names the stages.
+- **Crystal model · rate gate** (Bob, 2026-12-23; replaces "frequency witness", the lead's working name of 12-22). The
+  **crystal model** is a BBG clock's learned model of its OWN three crystals: the PHC's (the NIC oscillator), the SoC's
+  (read through CLOCK_MONOTONIC_RAW, never REALTIME) and the RTC's 32 kHz crystal. For each it keeps the UNSTEERED rate
+  against temperature and age, plus the two local ratios (RTC to SoC, PHC to SoC), which no outside source can move. It is
+  kept per board (the NIC's MAC for the PHC, the Pi's serial for the other two, stored only as hashes), so a hardware change
+  starts from zero history. It learns only from intervals in which at least two provenance classes agreed, keeps its raw
+  observations append-only with their source ids, moves only at aging rates, and accepts a regime change only on a jump in
+  a LOCAL ratio, never on outside disagreement alone. The **rate gate** is its check: a frequency claim from GNSS, NTS, a
+  SoOP arm or a SigNetCorr is weighed by how far it would put our crystals from the model's prediction at this temperature
+  and age. The window is tight with long history in a familiar temperature band, wide with little history or at an
+  unfamiliar temperature, and (for TIME, not frequency) wide without an RTC battery. It gates and weights claims and NEVER
+  steers, so it bounds how FAST a liar can move the clock (0.1 ppm is 8.6 ms/day), not how far. ⚠ The counterpart of the
+  **paper clock**, not a kind of one: the paper clock models the metro's SigClocks (THEIR clocks), is built from what clocks
+  are told and publishes a timescale; the crystal model models OUR crystals, is built from what the clock knows, and outputs
+  only a prediction used as a check. ⚠ Not "witness": in a time-anchor ensemble a witness is an outside source counted by
+  provenance, which the rate gate judges. Not "frequency store": storing is half of it (the NTP drift file, grown to one per
+  crystal, against temperature, per board); the check is the point. Design, not code, as of 2026-12-23; its first input,
+  the observe-only RTC reader (`bbgad_rtc.py`, `bbg-rtcwitness.service`, live on four hosts since 2026-12-22), still says
+  "frequency witness" in its docstring and unit until its rename to `bbg-rtcreader` at a later deploy.
 - **Marks desk · cold-start decision** (Bob's question, the lead's wording, 2026-12-18; Survey coined "Desk"; ⚠ RETIRED as a
   name 2026-12-19 by Bob in favour of **paper clock** for what bbgnd maintains, the entry above; the intake stage it described is
   **mark intake** (confirmed by Survey, 2026-12-19), and the code name `bbgnd_marks.Desk` stays until renamed). Two
