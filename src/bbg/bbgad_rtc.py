@@ -32,7 +32,7 @@ serial itself, plus the RTC driver's name.  Disk: ~400 B per record at 30 s, ~13
 """
 import argparse, collections, ctypes, ctypes.util, glob, hashlib, json, math, os, random, socket, subprocess, sys, time
 
-VERSION = "2026-12-22-observe-2"
+VERSION = "2026-12-22-observe-3"
 NS = 1_000_000_000
 
 
@@ -216,6 +216,21 @@ def record(e, rtc):
 
 
 # --------------------------------------------------------------------------------------------------------------- main
+def sd_notify(msg="READY=1"):
+    """systemd Type=notify without libsystemd.  Sent after the FIRST record of a boot (edge, miss or error), so the unit's
+    Before=ntpsec/chrony ordering holds until a reading EXISTS, not merely until the process forked (alpha, 2026-12-22).
+    An error or a miss also notifies: a dead RTC must never hold the time daemon (the unit's 15 s start timeout is the
+    backstop)."""
+    addr = os.environ.get("NOTIFY_SOCKET")
+    if not addr:
+        return False
+    if addr.startswith("@"):
+        addr = "\0" + addr[1:]
+    with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sk:
+        sk.connect(addr); sk.sendall(msg.encode())
+    return True
+
+
 def real_read(rtc):
     p = f"/sys/class/rtc/{rtc}/since_epoch"
     def read():
@@ -231,7 +246,7 @@ def real_clock():
 def run(a):
     here = os.path.dirname(os.path.abspath(__file__))
     wit = Witness(real_read(a.rtc), real_clock, lambda s: time.sleep(max(0.0, s)), a.cadence)
-    day, f, seq = None, None, 0
+    day, f, seq, notified = None, None, 0, False
     while True:
         try:
             e = wit.observe()
@@ -249,6 +264,8 @@ def run(a):
             f.write(json.dumps(header(a.rtc, a.cadence, here)) + "\n"); day = d
         seq += 1; rec["seq"] = seq
         f.write(json.dumps(rec) + "\n")
+        if not notified:
+            notified = True; sd_notify()
         if rec["kind"] != "edge":
             time.sleep(a.cadence)
 
@@ -331,6 +348,16 @@ def selftest():
         t.write("abcdef0123456789\x00"); sp = t.name
     idn = identity("rtc-does-not-exist", sp); os.unlink(sp)
     assert idn["board_key"] and "abcdef0123456789" not in json.dumps(idn) and idn["rtc_key"] is None, idn
+    # READY reaches systemd's socket (the mechanism that makes Before= hold until a reading exists)
+    with tempfile.TemporaryDirectory() as td:
+        sp = os.path.join(td, "notify"); rx = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM); rx.bind(sp)
+        old = os.environ.get("NOTIFY_SOCKET"); os.environ["NOTIFY_SOCKET"] = sp
+        try:
+            assert sd_notify() and rx.recv(64) == b"READY=1"
+        finally:
+            rx.close()
+            if old is None: os.environ.pop("NOTIFY_SOCKET")
+            else: os.environ["NOTIFY_SOCKET"] = old
     # charging is detected, never repaired
     assert "CHARGING_NONZERO" not in battery("rtc-does-not-exist")
     print("selftest OK -- edges within their brackets, windowed polls < 60 reads, rate 48 ppm recovered, a slow RTC's copy FIRES "
