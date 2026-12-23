@@ -4,7 +4,11 @@
 # ~/bbg/rtcw/VERSION; it moves into the prod tree as bbgad@rtc when it starts feeding bbgld.
 [Unit]
 Description=BBG observe-only RTC frequency-witness reader
-After=time-sync.target
+# Start BEFORE any time daemon corrects REALTIME (alpha, 2026-12-22): the first edges of a boot, timed against RAW (which
+# no daemon steps or slews), are what measure the RTC's error accumulated while powered off, whether the daemon later
+# steps or slews.  It needs only sysfs and /home.
+After=local-fs.target
+Before=time-sync.target ntpsec.service chrony.service
 
 [Service]
 User=bob
