@@ -651,11 +651,14 @@ Survey's vocabulary, from `docs/carrier-viability-ledger.md`, which carries the 
   metro-wide GNSS loss those drift too: the paper clock transfers UTC via GPS across the denial boundary and does not replace it
   (the charter's point restated). **"Desk" is RETIRED** for the whole; the entry below keeps the mechanism and names the stages.
 - **Crystal model · rate gate** (Bob, 2026-12-23; replaces "frequency witness", the lead's working name of 12-22). The
-  **crystal model** is a BBG clock's learned model of its OWN three crystals: the PHC's (the NIC oscillator), the SoC's
-  (read through CLOCK_MONOTONIC_RAW, never REALTIME) and the RTC's 32 kHz crystal. For each it keeps the UNSTEERED rate
-  against temperature and age, plus the two local ratios (RTC to SoC, PHC to SoC), which no outside source can move. It is
-  kept per board (the NIC's MAC for the PHC, the Pi's serial for the other two, stored only as hashes), so a hardware change
-  starts from zero history. It learns only from intervals in which at least two provenance classes agreed, keeps its raw
+  **crystal model** is a BBG clock's learned model of its OWN crystals: today three, the PHC's (the NIC oscillator), the
+  SoC's (read through CLOCK_MONOTONIC_RAW, never REALTIME) and the RTC's; on a rev-A host four, with the HAT's DS3231 beside
+  the Pi's own RTC. For each it keeps the UNSTEERED rate against temperature and age, plus the ratios between them, which
+  no outside source can move. A DS3231 (NewHat's RTC today) is a TCXO that applies its own correction, so there the model
+  learns a near-flat residual within its rated ±2 ppm, not a temperature curve (Caleb). Each crystal is keyed to the board
+  it sits on (H-SW-15: the board identity for anything on the HAT, the NIC's own MAC only where there is none, the Pi's
+  serial for the SoC and the Pi's RTC), stored only as hashes, so a board swap starts that board's crystals from zero
+  history and never hands one crystal's history to another (Hardy). It learns only from intervals in which at least two provenance classes agreed, keeps its raw
   observations append-only with their source ids, moves only at aging rates, and accepts a regime change only on a jump in
   a LOCAL ratio, never on outside disagreement alone. The **rate gate** is its check: a frequency claim from GNSS, NTS, a
   SoOP arm or a SigNetCorr is weighed by how far it would put our crystals from the model's prediction at this temperature
