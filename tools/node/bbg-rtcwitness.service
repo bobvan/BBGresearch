@@ -1,0 +1,19 @@
+# Observe-only RTC frequency-witness reader (src/bbg/bbgad_rtc.py; the lead, 2026-12-22, Bob's go the same day).
+# Runs as the ordinary user: it reads only sysfs, never /dev/rtcN (single-open) and never the PHC, and writes only its
+# own log (~13 B/s).  Deployed as a copy of the committed file at ~/bbg/rtcw/bbgad_rtc.py with its commit in
+# ~/bbg/rtcw/VERSION; it moves into the prod tree as bbgad@rtc when it starts feeding bbgld.
+[Unit]
+Description=BBG observe-only RTC frequency-witness reader
+After=time-sync.target
+
+[Service]
+User=bob
+ExecStart=/usr/bin/python3 -u /home/bob/bbg/rtcw/bbgad_rtc.py --out /home/bob/bbg/rtcw/log --cadence 30
+Restart=always
+RestartSec=30
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/home/bob/bbg/rtcw/log
+
+[Install]
+WantedBy=multi-user.target
