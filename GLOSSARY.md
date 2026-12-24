@@ -609,6 +609,14 @@ Survey's vocabulary, from `docs/carrier-viability-ledger.md`, which carries the 
     from −1.13 to −1.16 ppm (drifting slowly) through September and October (−1134 ppb on 09-01, −1149 on 09-26, −1161 on 10-29/31).
     Its PN511 field rate stepped with it (+859 ppb; X310, 0.1 s slices: tracking MEASURED, per-cell agreement at 10 ppb not met).
     That is the shared reference measured across a re-reference event, and a reminder that a SigClock can step.
+    ⚠ **AMENDED 2026-12-22 (Survey): ch22's pilot has stepped BACK, to about −1194 ppb [D]; the −304.9 above held on 11-04 and is
+    not current.** MEASURED on ONE receiver, TimeHat's Airspy Mini 2E794CD7 on the 46 cm whip at FoB0, in 20 captures 05:40–13:40Z
+    (6 MS/s, 22.9 Hz bins): ch22's pilot sits **−1107 ± 16 ppb (sd) from the mean of ch19 and ch24 in the same capture**, so the
+    Mini's offset cancels (ch19 and ch24 agree to −21 ± 22 ppb). Against GNSS it is DERIVED with bbgnd's field-sync rates for
+    those two (14:09Z: −94.48 and −79.97 ppb), taking their pilot and field rates as equal (≤ 2 ppb, above). The same method
+    reproduces the X310's 10-29 offsets for 12 other stations to 19 ppb rms (ch28 excepted). The step-back date is **unknown,
+    between 2026-11-04 and 2026-12-22**: no GNSS-referenced producer observes ch22 today (pn511 covers ch19/24/33; the X310 is
+    off). So a SigClock can step by ~1 ppm and back. `2026-12-22-timehat-station-census-baseline-fob0.md`.
   - **SigLocalCorr:** a BBG clock's own correction for a SigClock, from its own observations. Usable when bbgnd is
     unreachable.
   - **SigNetCorr:** bbgnd's correction for a SigClock, from every contributing clock. It replaces both "network
@@ -642,6 +650,28 @@ Survey's vocabulary, from `docs/carrier-viability-ledger.md`, which carries the 
   stability (GPS-locked ATSC 3.0 against free-running HD exciters), so the ensemble rate rides on the locked stations, and in a
   metro-wide GNSS loss those drift too: the paper clock transfers UTC via GPS across the denial boundary and does not replace it
   (the charter's point restated). **"Desk" is RETIRED** for the whole; the entry below keeps the mechanism and names the stages.
+- **Crystal model · rate gate** (Bob, 2026-12-23; replaces "frequency witness", the lead's working name of 12-22). The
+  **crystal model** is a BBG clock's learned model of its OWN crystals: today three, the PHC's (the NIC oscillator), the
+  SoC's (read through CLOCK_MONOTONIC_RAW, never REALTIME) and the RTC's; on a rev-A host four, with the HAT's DS3231 beside
+  the Pi's own RTC. For each it keeps the UNSTEERED rate against temperature and age, plus the ratios between them, which
+  no outside source can move. A DS3231 (NewHat's RTC today) is a TCXO that applies its own correction, so there the model
+  learns a near-flat residual within its rated ±2 ppm, not a temperature curve (Caleb). Each crystal is keyed to the board
+  it sits on (H-SW-15: the board identity for anything on the HAT, the NIC's own MAC only where there is none, the Pi's
+  serial for the SoC and the Pi's RTC), stored only as hashes, so a board swap starts that board's crystals from zero
+  history and never hands one crystal's history to another (Hardy). It learns only from intervals in which at least two provenance classes agreed, keeps its raw
+  observations append-only with their source ids, moves only at aging rates, and accepts a regime change only on a jump in
+  a LOCAL ratio, never on outside disagreement alone. The **rate gate** is its check: a frequency claim from GNSS, NTS, a
+  SoOP arm or a SigNetCorr is weighed by how far it would put our crystals from the model's prediction at this temperature
+  and age. The window is tight with long history in a familiar temperature band, wide with little history or at an
+  unfamiliar temperature, and (for TIME, not frequency) wide without an RTC battery. It gates and weights claims and NEVER
+  steers, so it bounds how FAST a liar can move the clock (0.1 ppm is 8.6 ms/day), not how far. ⚠ The counterpart of the
+  **paper clock**, not a kind of one: the paper clock models the metro's SigClocks (THEIR clocks), is built from what clocks
+  are told and publishes a timescale; the crystal model models OUR crystals, is built from what the clock knows, and outputs
+  only a prediction used as a check. ⚠ Not "witness": in a time-anchor ensemble a witness is an outside source counted by
+  provenance, which the rate gate judges. Not "frequency store": storing is half of it (the NTP drift file, grown to one per
+  crystal, against temperature, per board); the check is the point. Design, not code, as of 2026-12-23; its first input,
+  the observe-only RTC reader (`bbgad_rtc.py`, `bbg-rtcwitness.service`, live on four hosts since 2026-12-22), still says
+  "frequency witness" in its docstring and unit until its rename to `bbg-rtcreader` at a later deploy.
 - **Marks desk · cold-start decision** (Bob's question, the lead's wording, 2026-12-18; Survey coined "Desk"; ⚠ RETIRED as a
   name 2026-12-19 by Bob in favour of **paper clock** for what bbgnd maintains, the entry above; the intake stage it described is
   **mark intake** (confirmed by Survey, 2026-12-19), and the code name `bbgnd_marks.Desk` stays until renamed). Two
