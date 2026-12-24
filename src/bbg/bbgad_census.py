@@ -55,8 +55,8 @@ for p in (HERE, os.path.join(ROOT, "tools"), os.path.join(ROOT, "tools", "hdfold
 import wms as _wms
 
 VERSION = "2026-12-22-census4"   # census4: the receiver-offset memory is seeded at start from the arm's own records (bbgld restarts the arm every series cycle)
-# census3: census3: an off-trend pilot on an OCCUPIED channel counts as ATSC 1.0, flagged (a precise carrier offset; the lead)
-# census2   # census2: pilots judged against the receiver's own frequency offset; comb family at 32 AND 64 kHz; RDS counted by PI
+# census3: an off-trend pilot on an OCCUPIED channel counts as ATSC 1.0, flagged (a precise carrier offset; the lead)
+# census2: pilots judged against the receiver's own frequency offset; comb family at 32 AND 64 kHz; RDS counted by PI
 ARM_NAME = "census"
 RDS_S = float(os.environ.get("CENSUS_RDS_S", "4.0"))          # seconds of each FM channel given to the RDS decode
 RDS_TRY_DB = float(os.environ.get("CENSUS_RDS_TRY_DB", "6.0"))   # channel level at or over which an RDS decode is tried
@@ -248,7 +248,7 @@ def judge_pilots(segs, eps_hint_ppm=None):
         else:                                                    # a census1 record: only its wide-window peak was kept
             res = pl["f_off_hz"] - (f_pred - fp); pdb = pl["db"]; is_comb = bool(pl.get("is_comb"))
             ok_pos = abs(res) <= PRED_TOL_HZ
-            pl["pred"] = {"db": pdb if ok_pos else None, "res_hz": round(res, 1), "comb_family_db": pl.get("comb_family_db"), "is_comb": is_comb, "from": "wide peak (census1 record)"}
+            pl["pred"] = {"db": pdb if ok_pos else None, "res_hz": round(res, 1), "comb_family_db": pl.get("comb_family_db"), "is_comb": is_comb, "from": "wide peak (no stored spectrum)"}
             pdb = pdb if ok_pos else -99.0
         wide = bool(pl.get("found")); pl["found"] = bool(pdb >= PILOT_PRED_MIN_DB and not is_comb)
         pl["off_trend_line"] = bool(wide and not pl["found"])
@@ -435,14 +435,31 @@ def counts_of(recs):
 
 def rejudge_census1(recs):
     """census1 records (before the receiver-offset judge): judge their pilots from the recorded wide-window peaks with ONE receiver
-    offset estimated from all of the given records' strong pilots, then re-classify, de-duplicate RDS by PI and recount, in place."""
+    offset per receiver, estimated from that receiver's strong pilots in the given records, then re-classify, de-duplicate RDS by
+    PI and recount, in place."""
     old = [r for r in recs if "segments" in r and "receiver_offset_source" not in r]
-    if not old: return
-    tv = [s for r in old for s in r["segments"] if s.get("kind") == "tv" and "pilot" in s]
-    eps, src = judge_pilots(tv)
-    for r in old:
-        r["receiver_offset_ppm"] = None if eps is None else round(eps, 3); r["receiver_offset_source"] = f"{src}; rejudged from a census1 record"
-        classify_tv([s for s in r["segments"] if s.get("kind") == "tv"]); dedupe_rds(r); r["counts"] = counts_of([r])
+    for dev in sorted({r.get("device") or "?" for r in old}):
+        mine = [r for r in old if (r.get("device") or "?") == dev]
+        tv = [s for r in mine for s in r["segments"] if s.get("kind") == "tv" and "pilot" in s]
+        eps, src = judge_pilots(tv)
+        for r in mine:
+            r["receiver_offset_ppm"] = None if eps is None else round(eps, 3); r["receiver_offset_source"] = f"{src}; rejudged from a census1 record"
+            classify_tv([s for s in r["segments"] if s.get("kind") == "tv"]); dedupe_rds(r); r["counts"] = counts_of([r])
+
+
+def rejudge_round(recs):
+    """Records judged with NO receiver offset (the first VHF capture after an arm restart) re-judged from their wide-window
+    peaks with the median offset of the SAME receiver's other records in the round, in place."""
+    e_r = collections.defaultdict(list)                 # per RECEIVER: an offset belongs to one crystal (the lead's review)
+    for r in recs:
+        if r.get("receiver_offset_ppm") is not None: e_r[r.get("device") or "?"].append(r["receiver_offset_ppm"])
+    for r in recs:                                  # judged with no offset (first VHF after an arm restart): use the round's
+        if r.get("receiver_offset_ppm") is None and e_r.get(r.get("device") or "?"):
+            tvs = [s for s in r["segments"] if s.get("kind") == "tv" and "pilot" in s]
+            for s in tvs:
+                if s["pilot"].get("unverified") is not None: s["pilot"]["found"] = bool(s["pilot"].pop("unverified")) or bool(s["pilot"].get("found"))
+            eps, src = judge_pilots(tvs, float(np.median(e_r[r.get("device") or "?"])))
+            r["receiver_offset_ppm"] = None if eps is None else round(eps, 3); r["receiver_offset_source"] = f"{src}; the round's, at summary"
 
 
 def summary(path, round_s=1800.0, round_offset_s=1500.0):
@@ -461,14 +478,7 @@ def summary(path, round_s=1800.0, round_offset_s=1500.0):
     for r in recs: rounds[slot(r)].append(r)
     for t in rounds:
         rejudge_census1(rounds[t])
-        e_r = [r["receiver_offset_ppm"] for r in rounds[t] if r.get("receiver_offset_ppm") is not None]
-        for r in rounds[t]:                                  # judged with no offset (first VHF after an arm restart): use the round's
-            if r.get("receiver_offset_ppm") is None and e_r:
-                tvs = [s for s in r["segments"] if s.get("kind") == "tv" and "pilot" in s]
-                for s in tvs:
-                    if s["pilot"].get("unverified") is not None: s["pilot"]["found"] = bool(s["pilot"].pop("unverified")) or bool(s["pilot"].get("found"))
-                eps, src = judge_pilots(tvs, float(np.median(e_r)))
-                r["receiver_offset_ppm"] = None if eps is None else round(eps, 3); r["receiver_offset_source"] = f"{src}; the round's, at summary"
+        rejudge_round(rounds[t])
         for r in rounds[t]:                                  # classification is a pure function of the stored fields: apply today's rule to every record
             classify_tv([s for s in r["segments"] if s.get("kind") == "tv" and "occ_db" in s]); dedupe_rds(r); r["counts"] = counts_of([r])
     print(f"{'round (Z)':<17} {'RDS':>4} {'HD':>4} {'A1':>4} {'A3':>4} | {'FM>=15':>6} {'RDSfq':>5} {'HDscr':>5} {'A1dec':>5} {'offtr':>5} {'occ':>4} {'TVch':>4}  ppm  items")
@@ -696,6 +706,14 @@ def _selftest():
         EPS_STATE.pop("airspy-T", None); n_ = seed_eps_state(op, now=t_, log=lambda *a: None)
         assert n_ == 2 and list(EPS_STATE["airspy-T"]) == [4.25, 4.27], (n_, list(EPS_STATE["airspy-T"]))
         EPS_STATE.pop("airspy-T", None)
+    fpA = 503e6 - 3e6 + PILOT_OFF_HZ                            # two receivers in one round: the offset-less record must take ITS receiver's
+    segA = {"kind": "tv", "ch": 19, "band": "uhf", "centre_hz": 503e6, "occ_db": -60.0,
+            "pilot": {"db": 30.0, "f_off_hz": round(fpA * 4.25e-6, 1), "found": True, "unverified": True, "is_comb": False, "comb_family_db": 0.5}}
+    rr_ = [{"device": "A", "receiver_offset_ppm": 4.25, "segments": []}, {"device": "B", "receiver_offset_ppm": -10.0, "segments": []},
+           {"device": "B", "receiver_offset_ppm": -10.2, "segments": []}, {"device": "A", "receiver_offset_ppm": None, "segments": [segA]}]
+    rejudge_round(rr_)
+    assert rr_[3]["receiver_offset_ppm"] == 4.25 and segA["pilot"]["found"] and not segA["pilot"]["off_trend_line"], (rr_[3].get("receiver_offset_ppm"), segA["pilot"])
+    print("  per-receiver re-judge OK: an offset-less record took its own receiver's +4.25 ppm, not the round's median of two crystals (-10.0)", flush=True)
     # 4c. the 64 kHz family: a comb whose lines are only the ODD harmonics (64 kHz apart, as at low harmonic numbers), one of them ON
     #     the pilot frequency.  A 32 kHz-only family would let it through; the larger of the two must flag it
     fc8 = 183e6 - TUNE_BELOW_HZ; fp8 = 183e6 - 3e6 + PILOT_OFF_HZ; z = noise()
