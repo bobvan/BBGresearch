@@ -33,7 +33,7 @@ VERSION = "2026-12-25-tclook2"
 SB_HZ = (12000.0, 24000.0)          # comb PM sideband offsets notched by --notch sb (set by --sb-hz)
 # the sample clock's delivery-state rule (Caleb's docs/measurements/2026-12-25-airspy-mini-delivery-latency-follows-the-cpu-clock.md)
 RETUNE_Q_SAMPLES = 8192             # the Airspy's retune loss (wms.RETUNE_QUANTUM)
-REF_S = 0.5                         # the stream's first 0.5 s is the LOW-state reference (12 of 12 coldstarts, 20 of 20 census-fm)
+REF_S = 0.5                         # the stream's first 0.5 s, ASSUMED LOW: 14 of 14 coldstarts against the watermark; no later bin below it in 20 of 20 census-fm
 BIN_S = 0.5                         # state bins: 0.5 s, >= 10 callbacks, 10th-percentile floor (HIGH's minimum is ragged)
 K_ROUND_Q = 0.15                    # whole quanta = floor(offset / Q + 0.15): LOW sits at -0.03..+0.15 Q, HIGH at +0.26..0.61 Q
 STATE_Q = 0.21                      # above 0.21 Q (0.28 ms at 6 MS/s, Caleb's 2.15 ms) after whole quanta a bin is HIGH
@@ -106,11 +106,16 @@ class SampleClock:
             # latency is CPU work before the stamp, 0.491 ms + 3.305 Mcycles / f: LOW 1.87 ms while ondemand holds 2.4 GHz after
             # start-up, HIGH 2.44 ms at the stream's own ~1.7 GHz, the switch usually 4.7 s in (inside segment 0) and sometimes
             # back mid-segment.  A per-segment floor takes the LOWER state of a mixed segment, so a mark in its HIGH part would
-            # be mapped 0.57 ms off.  So the intercept now comes from the stream's first 0.5 s (LOW in 12 of 12 and 20 of 20) and
+            # be mapped 0.57 ms off.  So the intercept now comes from the stream's first 0.5 s (ASSUMED LOW: 14 of 14 coldstarts against
+            # the watermark; no later bin below it in 20 of 20 census-fm) and
             # each segment adds only WHOLE quanta, read from 0.5 s bins with the state term (LOW ~0, HIGH ~0.41 Q) recorded and
             # never applied: the state is latency, not time.  The 1.6-1.9 GHz excursions inside HIGH (-0.17 to +0.12 ms) then
             # cost nothing, since only the whole-quantum count reads them.  Refused (global intercept, reason recorded) when a
-            # bin sits below the reference or the count falls, neither seen in 33 captures.
+            # bin sits below the reference or the count falls, neither seen in 33 captures.  Two hazards it CANNOT see (Caleb's
+            # review, synthetic): a stream HIGH from its first sample is accepted and reads +0.57 ms late (stamps catch a HIGH
+            # reference only if a later bin goes LOW), hence "ref_state": "assumed LOW"; and a delay over +1.16 ms above LOW
+            # sustained through most of the LAST segment adds a false quantum there (k cannot fall after it), visible only in
+            # that segment's k_disagree and state_q_min_max.  A per-stamp CPU clock in the sidecar would close the first.
             p0 = int(p[0]); lat = (p - p0).astype(float) / 1e9 - c / self.fs
             a_s = float(np.percentile(lat, 0.5)); x = c / self.fs
             grow = float(np.polyfit(x, lat, 1)[0]) if x.size >= 3 else None
@@ -179,7 +184,7 @@ class SampleClock:
                 if fr.min() < -K_ROUND_Q: why.append(f"{role}: a bin {float(fr.min()):+.2f} Q below the reference (the first {REF_S} s was not the LOW state)")
             if k < prev: why.append(f"{role}: {k} quanta after {prev} (losses cannot be undone)")
             ends.append(b); ks.append(k); prev = k
-        self.fit["states"] = {"used": not why, "ref_s": REF_S, "a_ref_ms_vs_global": round((a_ref - self.fit["a_s"]) * 1e3, 3),
+        self.fit["states"] = {"used": not why, "ref_s": REF_S, "ref_state": "assumed LOW", "a_ref_ms_vs_global": round((a_ref - self.fit["a_s"]) * 1e3, 3),
                               "drift_us_per_s": round(g * 1e6, 2), "quantum_ms": round(Q * 1e3, 4), "segments": rows}
         if why: self.fit["states"]["why"] = why; return
         self.seg_ends, self.seg_k, self.seg_g, self.a_ref, self.x_ref, self.Q = ends, ks, g, a_ref, x_ref, Q
@@ -492,7 +497,7 @@ def _selftest():
         tt5 = (cnt5 + lost5(cnt5)) / fs_
         def side5(L): return {"rate_hz": fs_, "t_session_start": T0, "segments": seg5,
                               "transfers": {"count_after": cnt5.tolist(), "phc_ns": [int(v) for v in (s0 + pmr + tt5 * (1 + 5e-6) + L) * 1e9]}}
-        sd5 = side5(lat5(tt5)); c5 = SampleClock(sd5, 1.4957, pmr, latency_s=1.868e-3)
+        sd5 = side5(lat5(tt5)); c5 = SampleClock(sd5, 1.4957, pmr, latency_s=1.868e-3)   # the synthetic's LOW floor is 1.868 + jitter
         st5 = c5.fit["states"]
         assert st5["used"] and [r["k"] for r in st5["segments"]] == [0, 0, 1, 1, 2], st5
         assert st5["segments"][0]["high_bins"] >= 2 and 0 < st5["segments"][3]["high_bins"] < st5["segments"][3]["bins"], st5   # seg 0 ends HIGH; seg 3 is mixed
@@ -550,7 +555,7 @@ def main():
     ap.add_argument("--notch", default="auto", choices=("auto", "force", "off", "sb", "both"), help="HD comb notch: the arm's rule, always, never, always plus the PM sideband families (sb; destroys HD by itself), or both (off, auto, force unless auto notched)")
     ap.add_argument("--sb-hz", default="12000,24000", help="comb PM sideband offsets for --notch sb, Hz (TimeHat's i226 at adj 0: 12000,24000)")
     ap.add_argument("--atsc1", default="auto", choices=("auto", "none", "force"), help="PSIP STT and field syncs (auto: when fs >= 7 MS/s)")
-    ap.add_argument("--latency-ms", type=float, default=0.0, help="the receiver's LOW-state delivery latency, subtracted from every stamp-derived time; 0 (default) leaves them late by it.  Airspy Mini 2E9C7DD7 on TimeHat: 1.868 ms at 2.4 GHz [M]; other Minis [D] (docs/measurements/2026-12-25-airspy-mini-delivery-latency-follows-the-cpu-clock.md)")
+    ap.add_argument("--latency-ms", type=float, default=0.0, help="the receiver's LOW-state delivery latency, subtracted from every stamp-derived time; 0 (default) leaves them late by it.  it must be LOW's 10th percentile, the reference's own convention: Airspy Mini 2E9C7DD7 on TimeHat 1.856 ms at 2.4 GHz [M, Caleb] (1.868 is the median); other Minis [D] (docs/measurements/2026-12-25-airspy-mini-delivery-latency-follows-the-cpu-clock.md)")
     ap.add_argument("--truth", help="truthlog CSV of a GNSS PPS on the PHC: PHC -> UTC through it (NTP only for the whole second)")
     ap.add_argument("--atsc1-max-s", type=float, default=3.0, help="ATSC 1.0 span per channel (s); about 4 min of Pi 5 per second at 6 MS/s")
     ap.add_argument("--channels", help="comma-separated TV channels to look at (default: every TV segment)")
