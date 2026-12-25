@@ -4,7 +4,8 @@
 
 ⚠ **Amended 2026-12-25 (Survey): every round here is recorded with the watermark injected, so this page's FM and HD Radio
 counts are a LOWER bound for this receiver and antenna.** An A/B at a later site, on the same receiver and the same whip, found that the
-32 kHz comb costs weak FM stations most of their RDS groups and stops HD Radio decoding, while strong stations are untouched.
+32 kHz comb costs weak FM stations most of their RDS groups and stops HD Radio decoding (⚠ narrowed below, 2026-12-25 later:
+not in every comb-on round), while strong stations are untouched.
 See *Addendum 2026-12-25 (2)*. The TV counts are not known to be affected.
 
 ## The question
@@ -217,6 +218,16 @@ about 5 to 9 dB over their local floor at the 102 and 106 MHz tunes (5.1 and 4.7
 - **The HD arm's comb notch (`bbgad_hdradio.notch_comb`) is only a partial rescue.** Applied by the arm's rule, it gave that
   partial decode; forced, 0 of 16. With the comb off, a forced notch leaves HD at 50 of 50, so the notch itself does no harm.
   That the comb costs something a line notch does not remove (its sidebands or pedestal, across the channel) is a guess [A].
+
+⚠ **Corrected 2026-12-25, later (Survey): the two HD bullets above hold for the first comb-on rounds only.** In the next comb-on
+block, with the HD arm's notch applied by its own rule at the 102 MHz tune, HD decoded 0 of 0 PIDS at 04:56Z, then **46 of 51
+with two frames and a label reading at 05:26Z**, then 23 of 32 with one frame at 05:56Z [M]. The 106 MHz tune, where the same
+station sits near the band edge, read 0 to 3 in every mode. Those rounds had no un-notched pass, so whether the notch rescued HD
+or the comb's cost varies from round to round is not yet separated. From the next comb-on block, each capture is decoded
+un-notched, by the arm's rule and forced. **The notch is not harmless either:** forced with the comb off, it gave 38 and 49 of
+50 at 06:08Z (50 of 50 at 04:26Z). A notch on the PM sideband families as well (±12 and ±24 kHz in every 32 kHz) removes about
+31 % of the channel and stopped HD by itself (2 and 5 of 50 with the comb off), so it is no test of whether the sidebands are
+what is left. The mechanism is under study separately (Caleb).
 
 **Consequence for this page:** FoB0's RDS count (4 on the first night, 7 over 31 hours) and HD count (2) are lower bounds for
 this receiver and whip. How much lower is not known: the cost depends on the comb's power against each station's, which the A/B
