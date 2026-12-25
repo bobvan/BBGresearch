@@ -45,6 +45,8 @@ budget is 1.6 A, VERIFIED on MadHat from the device tree (memory `pi5-usb-curren
    `config.txt`) [A: check against the current Raspberry Pi documentation]. GPIO power bypasses the Pi's own input
    protection, so the buck needs output current limiting and a soft start.
 
+**Supply and cable together** [M, TimeHat, 2026-12-25, the lead and Hardy]: swapping BOTH the supply and the USB-C cable (Bob changed the two at once; each still offered 3 A, `max_current` 3000, which does not identify a supply) raised EXT5V from 4.84–4.87 V to 5.11 V at idle and from 4.72–4.75 V to 5.07–5.09 V with bbgld streaming, and took the boot from 8 undervoltage events in 7 minutes to none in its first 18 minutes (to 18:37Z, through two coldstarts and the census). How much was the cable and how much the supply is not separated. Use a supply that holds 5.1 V and a short, heavy cable, and record both with the run.
+
 **Keep the cellular link off the Pi's supply.** Use a phone's hotspot over Wi-Fi rather than a USB LTE modem. A modem's
 transmit bursts draw current peaks that a marginal supply turns into brownouts, and it takes USB budget the receivers
 need. (Joining a new network from the console is one `nmcli` command; never restart NetworkManager or bounce an interface
