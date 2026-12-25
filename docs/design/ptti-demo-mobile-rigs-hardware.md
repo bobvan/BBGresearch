@@ -19,7 +19,9 @@ a fix. A rehearsal at a conference center near FoB0 comes first, "in the next fe
 
 **What it is not:** the gen-1 accuracy goal. Bob expects 20 ns to be out of reach in a backpack, and the lead's position
 arithmetic agrees: a roaming clock reads 3.3 ns per metre of unknown position along each transmitter's path [D], so the
-position error of a walking clock outweighs every hardware term on this page by one to two orders of magnitude. The
+position error of a walking clock outweighs the watermark and cable terms on this page by one to two orders of
+magnitude. The oscillator's drift between fixes (section 2) is the one hardware term of the same size, and it is the
+thing the demo measures. The
 hardware's job is to keep the rigs **running, logged and honest**, not to reach 20 ns.
 
 ## 1. Power: the first item
@@ -130,6 +132,9 @@ The measurement design is the lead's; the hardware has to make it possible:
   anything steps the PHC**, since a PHC step lands only approximately (H-SW-14).
 - **Raw receiver messages logged** (TIM-TM2, TIM-TP, NAV-PVT), so that the gate can be re-run afterwards with other
   thresholds.
+
+**Not on this page:** which broadcast marks the demo metro offers, and so what bbgnd can learn there, needs a station
+survey before the trip, as London had (Survey's remit).
 
 ## 6. Storage
 
