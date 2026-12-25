@@ -204,11 +204,14 @@ Every round on this page is recorded with the watermark injected (*Conditions*, 
 weak-signal area. It used the same Airspy Mini 2E794CD7, the same census-fm item and the same 46 cm whip on a window ledge,
 with TimeHat's tap-based watermark generator (Bob, 2026-12-25). The comb pin (SDP3) alternated between the 32 kHz comb and the
 pin driven at 1 Hz, in 90-minute blocks. It was never released, and the PPS on SDP0 was unchanged.
+The operating point: census-fm gain 14, 12, 8 (LNA, mixer, VGA) on the tunes carrying the weak stations, and comb lines
+about 5 to 9 dB over their local floor at the 102 and 106 MHz tunes (5.1 and 4.7 dB at 01:56Z, 8.8 and 8.3 dB after the
+04:38Z re-arm; the HD arm's `locate_comb` contrast) [M].
 
 - **Weak FM stations lost most of their RDS groups whenever the comb was on, and recovered within one round when it went
   off.** Three switches each moved them the predicted way. One station read 44 and 44 groups of about 45 in 4 s before the
-  comb was injected; 26, 27 and 18 with it; 44, 44, 45 and 45 with the pin at 1 Hz; and 3 within 12 minutes of the comb's
-  return. Strong stations stayed at about 45 throughout.
+  comb was injected; 26, 27 and 18 with it; 44, 44, 45 and 45 with the pin at 1 Hz; and 3 in the round taken seconds after
+  the comb's return (bbgld's restart at each switch runs due items at once), so the reversal was immediate. Strong stations stayed at about 45 throughout.
 - **HD Radio decoded fully (PIDS 50 of 50) in every comb-free round, and in no comb-on round** beyond a partial 12 of 50 PIDS
   with no frame timing.
 - **The HD arm's comb notch (`bbgad_hdradio.notch_comb`) is only a partial rescue.** Applied by the arm's rule, it gave that
@@ -216,7 +219,8 @@ pin driven at 1 Hz, in 90-minute blocks. It was never released, and the PPS on S
   That the comb costs something a line notch does not remove (its sidebands or pedestal, across the channel) is a guess [A].
 
 **Consequence for this page:** FoB0's RDS count (4 on the first night, 7 over 31 hours) and HD count (2) are lower bounds for
-this receiver and whip. A comb-free census at FoB0 is needed for the comparison the road surveys were meant to make.
+this receiver and whip. How much lower is not known: the cost depends on the comb's power against each station's, and FoB0's
+stations are stronger than the weak-signal site's, so the A/B's losses do not transfer as numbers [D]. A comb-free census at FoB0 is needed for the comparison the road surveys were meant to make.
 
 ## What this does not say
 
