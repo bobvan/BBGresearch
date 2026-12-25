@@ -482,7 +482,7 @@ def summary(path, round_s=1800.0, round_offset_s=1500.0):
         for r in rounds[t]:                                  # classification is a pure function of the stored fields: apply today's rule to every record
             classify_tv([s for s in r["segments"] if s.get("kind") == "tv" and "occ_db" in s]); dedupe_rds(r); r["counts"] = counts_of([r])
     print(f"{'round (Z)':<17} {'RDS':>4} {'HD':>4} {'A1':>4} {'A3':>4} | {'FM>=15':>6} {'RDSfq':>5} {'HDscr':>5} {'A1dec':>5} {'offtr':>5} {'occ':>4} {'TVch':>4}  ppm  items")
-    seen = collections.defaultdict(collections.Counter); tuned = collections.defaultdict(collections.Counter)
+    seen = collections.defaultdict(collections.Counter); tuned = collections.defaultdict(collections.Counter); hd_names = collections.defaultdict(set)
     for t in sorted(rounds):
         c = counts_of(rounds[t]); items = sorted({r.get("item") for r in rounds[t]})
         ppm = sorted({r.get("receiver_offset_ppm") for r in rounds[t] if r.get("receiver_offset_ppm") is not None})
@@ -495,7 +495,9 @@ def summary(path, round_s=1800.0, round_offset_s=1500.0):
                     tuned["fm"]["all"] += 1
                     for st in s.get("stations", []):
                         if st.get("rds") and not st.get("pi_copy_of"): seen["rds"][f"{st.get('call') or st.get('pi')} {st['f_hz'] / 1e6:.1f}"] += 1
-                        if (st.get("hd") or {}).get("decoded"): seen["hd"][f"{st['f_hz'] / 1e6:.1f} {(st.get('hd') or {}).get('sis_name') or ''}".strip()] += 1
+                        if (st.get("hd") or {}).get("decoded"):          # one station per FREQUENCY, as counts_of counts it; SIS names listed
+                            seen["hd"][f"{st['f_hz'] / 1e6:.1f}"] += 1
+                            if (st.get("hd") or {}).get("sis_name"): hd_names[f"{st['f_hz'] / 1e6:.1f}"].add(st["hd"]["sis_name"])
                 elif s.get("kind") == "tv" and "ch" in s:
                     tuned["tv"][s["ch"]] += 1
                     if s.get("class") in ("atsc1", "atsc3"): seen[s["class"]][s["ch"]] += 1
@@ -504,7 +506,8 @@ def summary(path, round_s=1800.0, round_offset_s=1500.0):
     print(f"\nover {len(rounds)} rounds ({len(recs)} captures, {len(skips)} skipped): each station, captures that counted it / captures that tuned it")
     for k in ("rds", "hd"):
         lst = sorted(seen[k].items(), key=lambda kv: (-kv[1], kv[0]))
-        print(f"  {k}: {len(lst)} -- " + ", ".join(f"{a} {v}/{n_fm_caps}" for a, v in lst))
+        nm = (lambda a: (" " + "/".join(sorted(hd_names[a]))) if hd_names.get(a) else "") if k == "hd" else (lambda a: "")
+        print(f"  {k}: {len(lst)} -- " + ", ".join(f"{a}{nm(a)} {v}/{n_fm_caps}" for a, v in lst))
     for k in ("atsc1", "atsc3"):
         lst = sorted(seen[k].items(), key=lambda kv: (-kv[1], kv[0]))
         print(f"  {k}: {len(lst)} -- " + ", ".join(f"ch{a} {v}/{tuned['tv'][a]}" for a, v in lst))
