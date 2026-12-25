@@ -32,7 +32,7 @@ own schedule, not at a retune.
 | host | TimeHat, Raspberry Pi 5 Model B Rev 1.1, kernel 6.18.50+rpt-rpi-2712, at a temporary site |
 | receiver | Airspy Mini `2E9C7DD7`, firmware AirSpy MINI v1.0.0-rc10 (2016-09-19), libairspy 1.0.11 by ctypes (no SoapySDR) |
 | stream | `src/bbg/airspy_stream.py`, stream version `2026-12-18-libairspy-direct`, worker `2026-12-20-no-sd-big-raw`; 6 MS/s INT16_IQ; 65,536-sample transfers (10.92 ms); one stream per capture, retuned in-stream |
-| stamp | the PHC (i226 `54494d45006b`, /dev/ptp0) read FIRST inside each libairspy callback, before the copy |
+| stamp | the PHC (i226, /dev/ptp0) read FIRST inside each libairspy callback, before the copy |
 | captures | bbgld's `coldstart` item, 12 that wms PASSED on 2026-12-25 between 01:29:40Z and 08:31:50Z: segments Q 30.048 MHz (0.02–5.02 s), X 105.5 MHz, Q 30.048, X 207 MHz, Q 30.048; retune calls at 5.02, 18.44, 23.85 and 34.26 s after the stream's first sample |
 | PHC | free-running, adj 0 (cold start held); comb 32 kHz on SDP3 and PPS 1 Hz on SDP0, proved by wms in every capture used |
 | CPU | governor `ondemand`, 1.5 to 2.4 GHz, `sampling_rate` 100 ms, `up_threshold` 50, `sampling_down_factor` 50 |
@@ -137,7 +137,7 @@ through a loss, and the fit's constants are from the first capture alone.
   - Survey is moving `tclook` to this.
 - **For new captures, three ways to stop depending on the governor.** Each is a decision for the lead (bbgld,
   `airspy_stream.py`) and Hardy (the board's power and thermal budget), not taken here:
-  1. **Record the CPU clock with each stamp.** One sysfs read in the callback; then apply `0.491 + 3.305/f` ms. It is the
+  1. **Record the CPU clock with each stamp.** One sysfs read in the callback; then apply `0.491 + 3.305/f` ms. On the Pi 5 one cpufreq policy covers all four cores (`policy0`, `related_cpus` 0 1 2 3 on TimeHat, the lead), so one read serves whichever core runs libairspy's thread. It is the
      cheapest, and it follows *record the operating point beside every result*. The constants are measured on this host,
      this receiver and this rate only.
   2. **Pin the governor at 2.4 GHz** (`performance`) on capture hosts. The latency is then a constant 1.87 ms, at some
