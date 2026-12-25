@@ -39,8 +39,12 @@ The question here: **does the census Mini's state move the cold-start Mini's com
   - opened but idle from 05:07:16Z to 05:16:28Z, and again after each cycle restart until the cold start's first decision;
   - its census items from 05:16:28Z: FM at :26 and :56; VHF at :05 and :35; UHF-a at :10 and :40; UHF-b at :15 and :45.
 - **Antenna path:** the whip → watermark tap → splitter → both Minis is the natural reading of Bob's description.
-  - Bob did not say it, so **the tap's position relative to the splitter is not recorded** (the lead is asking him).
+  - ~~Bob did not say it, so **the tap's position relative to the splitter is not recorded** (the lead is asking him).~~
   - The level test below favors that reading [D].
+  - ⚠ **RECORDED 2026-12-25 (Bob, through the lead):** the tap is AHEAD of the splitter, as the level test inferred. On
+    TimeHat and LonSky, RC networks from the SDPs to the tap point create the watermark and inject it in one step; on
+    TimeHat a resistive splitter then feeds the two Minis. The board is unchanged from London and FoB0. Component values are
+    unread until the board is back at FoB0.
 - **Data:** the lead's copy on gt, `/exp/lead/timehat-mobile-20261222/`:
   - every sidecar and `wms.json` for both Minis;
   - the `bbgad@hdradio` journal.
@@ -161,7 +165,7 @@ That is 1.7 ± 2.2 ns at 105.5 MHz. At 207 MHz, the census has stopped in both g
 ## What it means
 
 - **It shows in the band delay, and probably not in a mark [D].** If the tap is ahead of the splitter, which the level test
-  favors, the station and the comb share every path after the tap. A shift driven by the load at one frequency is then
+  favors (and Bob confirmed 2026-12-25), the station and the comb share every path after the tap. A shift driven by the load at one frequency is then
   common to both, and it cancels in a mark timed against the comb at that tune.
   - It does appear in `comb_minus_bridge` (the band delay, X relative to Q), at about 1 ns.
   - A band-delay calibration on this chain should carry the census state beside it, or be taken with the census idle.
@@ -175,7 +179,7 @@ That is 1.7 ± 2.2 ns at 105.5 MHz. At 207 MHz, the census has stopped in both g
 - **The reverse direction**, the cold-start Mini's effect on the census Mini: every TV census item ran entirely inside a
   cold-start stream, and every FM item entirely outside one. If the effect is reciprocal [A], the census's TV levels carry
   the other Mini's load and its FM levels do not. One census item scheduled off the cold-start grid would test it.
-- **The tap's position** is inferred from levels, not recorded.
+- ~~**The tap's position** is inferred from levels, not recorded.~~ Recorded 2026-12-25: ahead of the splitter, as inferred (see *Conditions*).
 - **Census frequency:** the census Mini was tuned to TV channels during every overlap. Whether an overlap with it tuned to
   FM, near the cold-start's tune, differs is untested.
 - **Scope:** one night, one whip on a window ledge, one pair of Minis, one splitter.
