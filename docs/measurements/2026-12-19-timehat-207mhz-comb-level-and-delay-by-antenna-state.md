@@ -20,7 +20,7 @@ the design on TimeHat's tee and on MadHat's chain today. It is NOT the design of
 tap-based**, it has worked well there, and Bob plans to continue the tap design in future clock builds; ~~a tap is expected to
 couple the antenna back toward the comb and PPS sources much more weakly than a resistive combiner does, so the level and
 delay dependence measured here should be far smaller on it. That expectation is untested [A]:~~ the per-board I-ISO-6 test
-(a load, an open, a short and the site antenna, within 0.5 dB and 1 ns) is the measurement~~, and this page is the v1.0
+(a load, an open, a short and the site antenna, within 0.5 dB and 1 ns) is the measurement ~~and this page is the v1.0
 baseline it is compared against~~. Name the injector in any claim drawn from this page.
 
 *Why the struck expectation was wrong, for either injector [D, lumped model; Caleb, checked by the lead, 2026-12-25]:* a tap
