@@ -57,7 +57,7 @@ method above is complete.
 
 | state | 10th percentile | median | where |
 |---|---|---|---|
-| **LOW** | 1.86–1.93 ms | 1.87–1.96 ms | the start of every stream; 7–24 % of its transfers read above 2.15 ms (a tail) |
+| **LOW** | 1.86–1.93 ms | 1.87–1.96 ms | the start of every stream; a tail above 2.15 ms (0–2 % of transfers per 0.5 s bin in the two logged captures, all at 2.4 GHz; 7–24 % in the two LOW-throughout captures, which predate the log, so whether that tail is brief governor dips is not known) |
 | **HIGH** | 2.42–2.45 ms | 2.43–2.46 ms | 100 % of its transfers above 2.15 ms |
 
 The difference is **0.57 ms** at the median, which is 3,400 samples or 0.42 of the 8,192-sample retune-loss quantum:
@@ -132,8 +132,10 @@ through a loss, and the fit's constants are from the first capture alone.
     reference (1.87 ms absolute on 2E9C7DD7).
   - Then classify each later 0.25 to 0.5 s bin by its floor offset from that reference: about 0 is LOW, about +0.57 ms
     is HIGH. Whole quanta on top are retune losses.
-  - This handles the two usual states. It leaves the 1.6 to 1.9 GHz excursions inside HIGH, which are worth up to
-    ±0.12 ms.
+  - This handles the two usual states. It leaves the 1.6 to 1.9 GHz excursions inside HIGH, which are worth
+    −0.17 to +0.12 ms against HIGH's 2.435 ms (medians; −0.21 ms at 1.9 GHz by the fit). A 1.9 GHz bin still classifies
+    HIGH (0.36 to 0.40 ms above LOW, past the 0.285 ms midpoint), so it errs early by up to 0.2 ms. (Survey caught a
+    "±0.12 ms" here in review.)
   - Survey is moving `tclook` to this.
 - **For new captures, three ways to stop depending on the governor.** Each is a decision for the lead (bbgld,
   `airspy_stream.py`) and Hardy (the board's power and thermal budget), not taken here:
@@ -151,4 +153,6 @@ through a loss, and the fit's constants are from the first capture alone.
 
 - **The fixed 0.49 ms is not split** into USB, firmware buffering and libairspy's queue.
 - **The second Mini's absolute latency** is not measured (2E794CD7 has no Q segment in its census captures). Its levels
-  match this one's [M, relative], so the same law is [D] there.
+  match this one's [M, relative], so the same law is [D] there. By this page's law, Survey's HIGH bins at +0.38 to
+  0.51 Q (0.52 to 0.70 ms above LOW) put that Mini's CPU at about 1.6 to 1.75 GHz [D], consistent with its stream's own
+  load.
