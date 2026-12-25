@@ -167,7 +167,25 @@ Two checks would settle it:
 - a TV item scheduled outside a cold-start stream;
 - a UHF capture at MadHat looking for 566.290 MHz.
 
-## What this does not say
+## Addendum 2026-12-25: the whole stay at FoB0, 31 hours [M]
+
+The census kept running at FoB0 on the same configuration until 2026-12-23 12:28Z: 64 rounds (253 captures, 60 rounds
+complete), not 18. The same code (`--summary`, main f2acd81) over all of them:
+
+| question | stations | change from the first night |
+|---|---|---|
+| **FM with RDS** | **7** | WDCB 90.9 62/62, WMBI 90.1 54/62, 94.3 (WAWE) 26/62, WONC 89.1 18/62; and three new, each in 2–3 of 62: WXRT 93.1 (its station name decoded), WLEY 107.9, and 107.5 MHz, whose PI 14BC the call-sign rule reads as KBUQ with no station name decoded (a PI-derived call is only as good as the station's PI) |
+| **HD Radio, decoded** | **2** | 90.1 62/62, 94.3 18/62 |
+| **ATSC 1.0** | **23** | the same 23 channels; 15 in at least 62 of 63–65 captures |
+| **ATSC 3.0** | **2, then 1** | ch6 62/62. **RF12 16/62: this receiver did not see it after about 13:33Z on 12-22**, while MadHat kept it (the lead). The first night's "2" is the first night's |
+
+- **Per complete round:** RDS 1–4, HD 1–2, ATSC 1.0 17–23, ATSC 3.0 1–2 (2 in 15 of 60).
+- **The three new RDS stations came in only at times:** 93.1 at 16:56 and 21:26Z on 12-22, 107.5 and 107.9 between 07:26 and
+  08:56Z on 12-23, at 10–16 dB over the band median. So **a single round at a site undercounts its marginal FM stations**,
+  and a road survey should run several rounds where it can.
+- **The summary's HD list now keys on frequency** (this addendum's commit), as its count always did. Before it listed 94.3
+  twice, once with its station name and once without.
+
 
 - **Not a coverage map.** One indoor whip at one site: a better FM antenna, or outdoors, would raise the FM count [A].
 - **ATSC 1.0 decodability is not tested.** "Decodable level" in the records means occupancy at least 15 dB over the band's
