@@ -2,6 +2,11 @@
 
 **Survey, 2026-12-22.** Confidence marks: [M] measured, [D] derived, [A] assumed.
 
+⚠ **Amended 2026-12-25 (Survey): every round here is recorded with the watermark injected, so this page's FM and HD Radio
+counts are a LOWER bound for this receiver and antenna.** An A/B at a later site, on the same receiver and the same whip, found that the
+32 kHz comb costs weak FM stations most of their RDS groups and stops HD Radio decoding, while strong stations are untouched.
+See *Addendum 2026-12-25 (2)*. The TV counts are not known to be affected.
+
 ## The question
 
 TimeHat was rebuilt on 2026-12-22 as a mobile configuration, and its job on the road is surveys. Bob's questions for it, with
@@ -65,7 +70,8 @@ surveys will be compared with. There is no bbgnd on the road, so nothing here de
   about 13:33Z while MadHat kept it; the lead).
 - **FM is this configuration's weak band.** Every RDS station is between 89 and 94.3 MHz. On the 98, 102 and 106 MHz tunes,
   the best channels stood 8–14 dB over the band median and no RDS decoded on any of them, in 17 rounds. On this whip the band
-  most likely sets the FM count, not the decoder [A: not tested with a second antenna on this receiver].
+  most likely sets the FM count, not the decoder [A: not tested with a second antenna on this receiver]. ⚠ *2026-12-25:* the comb is a
+  second candidate, measured since at another site (Addendum (2)). This page's data cannot separate the two.
 - **Receiver offset:** +4.20 to +4.29 ppm all night (Mini 2E794CD7, as estimated from the pilots). It moved by less than
   one 22.9 Hz bin at UHF.
 
@@ -163,6 +169,12 @@ It stepped one bin at the same time as the genuine pilots (05:17 to 05:45Z), whe
 favors an off-air or external source over a spur on this receiver's own clock [M, one event]. It cannot exclude a product
 involving the other Mini, since both Minis drift together.
 
+⚠ **Amended 2026-12-25: the line travels with TimeHat; it is not off-air.** At a later site, where none of the FM stations
+heard at FoB0 is heard, the same receiver showed the same line at the same apparent offset to one 22.9 Hz bin (−19,132.9 Hz from
+the nominal pilot, 44 dB), and an 8VSB demodulation there found no field syncs under it [M]. Since it also moved with the
+genuine pilots here, it is not a spur on this receiver's own clock either [M, one event]. That leaves something TimeHat carries
+with a fixed frequency of its own: the other Mini, the host or the injector [D]. It is still not counted.
+
 Two checks would settle it:
 - a TV item scheduled outside a cold-start stream;
 - a UHF capture at MadHat looking for 566.290 MHz.
@@ -186,6 +198,27 @@ complete), not 18. The same code (`--summary`, main f2acd81) over all of them:
 - **The summary's HD list now keys on frequency** (this addendum's commit), as its count always did. Before it listed 94.3
   twice, once with its station name and once without.
 
+## Addendum 2026-12-25 (2): the comb was on throughout, and it costs weak FM and HD Radio [M]
+
+Every round on this page is recorded with the watermark injected (*Conditions*, and each record's antenna field). On 2026-12-25 TimeHat ran an A/B at a later site, a
+weak-signal area. It used the same Airspy Mini 2E794CD7, the same census-fm item and the same 46 cm whip on a window ledge,
+with TimeHat's tap-based watermark generator (Bob, 2026-12-25). The comb pin (SDP3) alternated between the 32 kHz comb and the
+pin driven at 1 Hz, in 90-minute blocks. It was never released, and the PPS on SDP0 was unchanged.
+
+- **Weak FM stations lost most of their RDS groups whenever the comb was on, and recovered within one round when it went
+  off.** Three switches each moved them the predicted way. One station read 44 and 44 groups of about 45 in 4 s before the
+  comb was injected; 26, 27 and 18 with it; 44, 44, 45 and 45 with the pin at 1 Hz; and 3 within 12 minutes of the comb's
+  return. Strong stations stayed at about 45 throughout.
+- **HD Radio decoded fully (PIDS 50 of 50) in every comb-free round, and in no comb-on round** beyond a partial 12 of 50 PIDS
+  with no frame timing.
+- **The HD arm's comb notch (`bbgad_hdradio.notch_comb`) is only a partial rescue.** Applied by the arm's rule, it gave that
+  partial decode; forced, 0 of 16. With the comb off, a forced notch leaves HD at 50 of 50, so the notch itself does no harm.
+  That the comb costs something a line notch does not remove (its sidebands or pedestal, across the channel) is a guess [A].
+
+**Consequence for this page:** FoB0's RDS count (4 on the first night, 7 over 31 hours) and HD count (2) are lower bounds for
+this receiver and whip. A comb-free census at FoB0 is needed for the comparison the road surveys were meant to make.
+
+## What this does not say
 
 - **Not a coverage map.** One indoor whip at one site: a better FM antenna, or outdoors, would raise the FM count [A].
 - **ATSC 1.0 decodability is not tested.** "Decodable level" in the records means occupancy at least 15 dB over the band's
