@@ -407,6 +407,13 @@ anything before 2026-09-22 is NewHat, and between 09-22 and 09-27 is MadHat.
   or network name, and no distance or bearing that locates it. Records made on 2026-12-07 before this entry say "London",
   "the roof" or "the hotel room": LonSky's are FiL0 and TimeHat's are FiL1, except that LonSky's captures of 12-07 were
   taken at FiL0 indoors, before the roof.
+- **FoB99** (Bob, 2026-12-25) — the temporary site where TimeHat observed on 2026-12-25 and 26, away from any major metro. It is
+  numbered out of the FoB sequence on purpose: it is a very unlikely place to leave a BBG clock, so the number marks a
+  one-off survey site rather than a site that joins. It is the project's contrast to the Chicago and London sites
+  (`docs/measurements/2026-12-25-temporary-site-vs-chicago-and-london.md`, which predates the name and calls it "a temporary
+  site away from the metros"). Two placements, both the same 46 cm whip, cable and splitter: a first window ledge, then
+  another window from 17:57Z, where a different power supply and a thicker cable went in at 18:19Z. Name them "FoB99, first ledge" and "FoB99, second window".
+  As with FoB and FiL, the name and role are publishable and the location is not.
 
 ## The domain
 
