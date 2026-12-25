@@ -73,6 +73,13 @@ Most of what this project measures does not locate anything, and none of it is r
 A constant path delay locates a site; its stability does not. Where a page gives a time series, it is given about its
 own mean or with the constant removed.
 
+A station list locates a site too, much more coarsely: the site lies where the coverage contours of the stations heard
+overlap. At the FoB and FiL sites that overlap is large. At a site that is new, or visited once, check it before the
+list is published (Bob, 2026-12-25, relayed by Survey): **an observed station list may be published as long as the
+intersection of the stations' coverage contours holds at least about 100 homes.** Make the check privately, say on the
+page that it was made, and keep a list that fails out of the repository. This is a test for a station list. The test
+for timing values above is unchanged.
+
 ## For anyone writing here
 
 - Round the **published quantity**, and carry the same rounding into every figure, table and file derived from it. A
