@@ -42,8 +42,8 @@ The question here: **does the census Mini's state move the cold-start Mini's com
   - ~~Bob did not say it, so **the tap's position relative to the splitter is not recorded** (the lead is asking him).~~
   - The level test below favors that reading [D].
   - ⚠ **RECORDED 2026-12-25 (Bob, through the lead):** the tap is AHEAD of the splitter, as the level test inferred. On
-    TimeHat and LonSky, RC networks from the SDPs to the tap point create the watermark and inject it in one step, and a
-    resistive splitter then feeds the two Minis. The board is unchanged from London and FoB0. Component values are
+    TimeHat and LonSky, RC networks from the SDPs to the tap point create the watermark and inject it in one step; on
+    TimeHat a resistive splitter then feeds the two Minis. The board is unchanged from London and FoB0. Component values are
     unread until the board is back at FoB0.
 - **Data:** the lead's copy on gt, `/exp/lead/timehat-mobile-20261222/`:
   - every sidecar and `wms.json` for both Minis;
