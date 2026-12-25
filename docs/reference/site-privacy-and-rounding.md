@@ -73,6 +73,14 @@ Most of what this project measures does not locate anything, and none of it is r
 A constant path delay locates a site; its stability does not. Where a page gives a time series, it is given about its
 own mean or with the constant removed.
 
+A station list locates a site too, much more coarsely: the site lies where the coverage contours of the stations heard
+overlap. Check it before a list from a new or once-visited site is published (Bob, 2026-12-25, relayed by Survey): **an
+observed station list may be published as long as the intersection of the stations' coverage contours holds at least
+100 homes.** Bob expects few if any places he goes to fail it. Make the check privately, say on the page that it was
+made, and keep a list that fails out of the repository. Call it the stations heard, never what is on the air: an antenna
+on a window ledge misses stations that are there. A list published on the same page as timing values is part of that
+page's set, so the test above (about 10 square miles, or 10,000 homes) applies to them together.
+
 ## For anyone writing here
 
 - Round the **published quantity**, and carry the same rounding into every figure, table and file derived from it. A
