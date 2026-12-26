@@ -275,6 +275,35 @@ above **~36 ns** — framed as an excursion bound rather than a variance figure.
 
 ## 5 · Geometry: the strong stations are worth nothing for position
 
+> ⚠ **CORRECTED 2026-12-26 (Survey, from the lead's finding): the HDOP of 0.70, the 297° spread and the suburban rows are
+> WRONG [D, on FCC transmitter coordinates M].** They were computed from each station's city of licence, and most of these
+> stations do not transmit from it. Recomputed from the FCC's transmitter coordinates (its query of 2026-12-25), at two
+> public stand-in points (O'Hare's FAA reference point, and Schaumburg), with the same model (horizontal position plus clock,
+> each distinct site once, every site assumed heard):
+> - **This page's heard set has 5 distinct transmitter sites, not 11:** Willis Tower, the John Hancock Center, Trump Tower and
+>   the Aon Center downtown, and WODN-LD at Portage IN (RF13).
+> - **Of the ten towns below, only Portage and one low-power tower south-west of Aurora are away from downtown.** That tower
+>   carries WAUR-LD (Aurora, RF29) and WSPY-LD (Earlville, RF30), and both channels also carry a strong downtown station
+>   (WSNS-TV, WDCI-LD) that the pilot more likely was.
+> - **The rest transmit downtown:** Oakwood Hills' WCHU-LD from Trump Tower; Arlington Heights from Hancock (WRJK-LD, RF36) and
+>   Willis (WEDE-CD, RF28); Naperville (WWTO-TV, RF32), Oswego (WTVK), Plano (WLPD-CD), Sugar Grove (W27EB-D) and Joliet
+>   (WGBO-DT) from Hancock; Aurora's WXFT-DT (RF22) from Willis.
+> - **HDOP 180 at O'Hare and 334 at Schaumburg, with 13° of spread: effectively singular,** like the downtown-only row. With
+>   the south-west tower counted as heard, 6.8 and 9.1.
+> - **The method reproduces the old number:** the same set placed at the licence-city centres gives 0.72 at O'Hare.
+> - **So the scattered low-power stations do not supply Chicago's geometry; its suburban FM main sites do [D].**
+>   - TimeHat's FoB0 TV set (the 2026-12-22 census: the four downtown buildings plus WYIN, RF17) gives 47 and 90.
+>   - Adding the seven FM stations TimeHat identified there by RDS or HD Radio, each at its main FM site, gives 1.65 and 3.10
+>     over 10 sites; FM alone gives 2.0 and 3.6.
+>   - Two of those FM stations run on-channel boosters, so their arrival is not one site's.
+> - **NOAA weather radio, which the note below demotes against the 0.70, wins after all:** NWS's own sites give 1.07 to 1.17
+>   at the same stand-ins (nearest four or five) [D, every site assumed heard].
+> - **The singular downtown row stands, and so does the inversion's first half:** the strong stations carry the timing value
+>   and no geometry. What changes is who carries the geometry.
+> - **It had been found once before:** a private map of 2026-11-07 noted that "nearly all suburban-licensed Class A/LPTV
+>   stations transmit from the downtown buildings too", and the finding was not carried into this page.
+> - Nothing below is deleted.
+
 Computed from published transmitter cities plus a generic north-west suburban reference point
 (**not** Bob's site; the qualitative result is insensitive to the exact spot). `scratchpad/hdop.py`.
 
@@ -283,7 +312,7 @@ Computed from published transmitter cities plus a generic north-west suburban re
 | downtown only — all full-power, co-sited Willis/Hancock | **SINGULAR — no position solution** |
 | downtown + 2 suburban | 1.20 |
 | 4 suburban only | 1.03 |
-| **all 11 sites** | **0.70** |
+| **all 11 sites** | ~~**0.70**~~ *(licence cities; from FCC sites 5 distinct sites and effectively singular, 2026-12-26)* |
 
 Azimuth spread across all sites: **297°**.
 
@@ -309,3 +338,6 @@ the strong transmitters, which is exactly backwards.*
 >
 > Note also that **Plano appears in both networks** — TV and NOAA's KXI-58 on 162.400 MHz —
 > so the two services partly share sites, and their geometries are not independent.
+> *(Corrected 2026-12-26: both claims in this note fall with the licence cities. The TV figures it cites are licence-city
+> geometry, NOAA's own sites give 1.07 to 1.17, and Plano's TV station, WLPD-CD, transmits from the Hancock Center, so the
+> two services do not share a site there. See the correction at the top of this section.)*

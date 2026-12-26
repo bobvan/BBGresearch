@@ -795,7 +795,10 @@ Survey's vocabulary, from `docs/carrier-viability-ledger.md`, which carries the 
   the horizon give HDOP near 1; sources clustered in one direction give a large HDOP, and sources in exactly one direction
   give a **singular** geometry — no horizontal fix at all, however strong the signals. That is why the positioning corollary
   runs opposite to signal strength: Chicago's full-power stations are co-sited on two downtown towers 2–3° apart from the
-  suburbs (HDOP → ∞), and the scattered low-power stations supply all the geometric value. **A timing term it is not** —
+  suburbs (HDOP → ∞)~~, and the scattered low-power stations supply all the geometric value~~. ⚠ *Corrected 2026-12-26: most
+  "scattered" low-power stations are scattered only by city of licence and transmit from the same downtown buildings; from
+  FCC transmitter sites Chicago's TV is effectively singular, and the spread is in its suburban FM main sites and NOAA
+  weather radio (`docs/measurements/2026-08-31-chicago-tv-survey-stability-geometry.md`, §5).* **A timing term it is not** —
   time transfer from one transmitter has no geometry; keep it in the positioning budget only. (VDOP, PDOP, TDOP are the
   vertical, position and time counterparts; only HDOP matters for a terrestrial network, whose sources are all near the
   horizon.)
@@ -813,8 +816,11 @@ Survey's vocabulary, from `docs/carrier-viability-ledger.md`, which carries the 
   directional antenna covers both. Chicago's full-power TV is essentially all on two downtown
   towers ~2.5 km apart, 2–3° apart from the suburbs. Consequences run opposite for the two
   services: co-sited strong stations carry the **timing** value and give a **singular**
-  positioning geometry, while the scattered low-power stations supply all the HDOP value —
-  the inverse of what SNR suggests.
+  positioning geometry~~, while the scattered low-power stations supply all the HDOP value~~ —
+  the inverse of what SNR suggests. ⚠ *Corrected 2026-12-26: Chicago's low-power TV is mostly co-sited too (on the Hancock
+  Center, Trump Tower and the Aon Center, beside the full-power stations on Willis and Hancock); its licence cities are what
+  is scattered. **Check co-siting against the FCC's transmitter coordinates, never a city of licence.** The geometry is in
+  the suburban FM main sites and NOAA (the 2026-08-31 page, §5).*
 - **Correction-latency budget** — how stale a transmitter-clock correction may be before it
   exceeds the error budget; half a carrier cycle sets it. **~66 s for AM, 3.2 s for FM.** It
   sizes the link, not the receiver.
