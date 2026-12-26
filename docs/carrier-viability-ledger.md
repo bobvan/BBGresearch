@@ -112,7 +112,10 @@ needs ~100 Hz** — a cheap fix. On the FM pilot a 1.4 m/s cart has 5600× margi
 **So this role depends on the positioning-geometry column**, and that is where this survey's
 least convenient finding lives: Chicago's full-power towers are **co-sited**, a singular geometry,
 and the scattered low-power stations supply all the angular diversity. Anyone reaching for the
-strong transmitters for a carry-in clock will reach exactly backwards.
+strong transmitters for a carry-in clock will reach exactly backwards. *(Corrected 2026-12-26: most
+of the low-power stations transmit from the same downtown buildings; "scattered" was their licence
+cities. Chicago's angular diversity is in its suburban FM main sites, and NOAA's; see §4 and the
+2026-08-31 page, §5.)*
 
 **What is not yet measured.** Cycle-slip-free continuity over the duration of a move has never
 been demonstrated here — we hold 3000 s of FM pilot ADEV and have never tracked a pilot for
@@ -172,10 +175,10 @@ temporal signature*.
 | class | holdover | bootstrap rung | geometry | integrity | penetration | availability |
 |---|---|---|---|---|---|---|
 | **UHF ATSC pilot** | **best** — TDEV ~~0.023~~ **0.013 ns @1 s**, ADEV ~~9.3e−12~~ **5.0e−12 @30 s** (bounds vs the M600), re-observe ~~≈130 s~~ **~150 s** (⚠ DERIVED 2026-11-05 by the lead from the corrected TDEV crossing 1 ns; a TDEV figure, not holdover error, so an order of magnitude only) — ⚠ *corrected 2026-11-05 (the lead's recompute, `2026-09-02-ch26-ch27-overnight-recomputed.md`): the 09-02 analysis slipped 15 cycles on ch26 and used a non-standard TDEV; corrected ch26 TDEV **0.013 ns @1 s**, ADEV **5.0e-12 @30 s**, both BOUNDS against the M600 reference* | consumer only; nothing feeds its 1.9 ns cell | poor — co-sited majors are a **singular** geometry | weak — the disciplined ones are *GPS*-disciplined | moderate | continuous |
-| **VHF ATSC pilot** | very good — 0.035 ns @0.1 s absolute | consumer only | **good** — the scattered LPTV carry the HDOP | weak, same reason | good | continuous |
+| **VHF ATSC pilot** | very good — 0.035 ns @0.1 s absolute | consumer only | ~~**good** — the scattered LPTV carry the HDOP~~ **poor** — VHF LPTV is mostly on the downtown buildings too (RF7 Trump, RF9 and RF10 Hancock; only RF13 is away), corrected 2026-12-26 | weak, same reason | good | continuous |
 | **FM 19 kHz pilot** | poor — 13 ns @1 s → 157 ns @100 s, fails the 10 ns arm | **best in the survey** — 52.6 µs cell, resolves AM with **53× margin** | poor — narrowband, so an SFN cannot be resolved from one antenna | weak | good | continuous |
 | **AM/MF carrier** | poor — 3.2e−9…2.0e−8, 66 s latency budget | good cell (1389 ns) but its 60 ns precision **misses VOR by 13×** | untested | moderate | **best** | **daylight only** |
-| **NOAA 162 MHz** | availability-limited | — | ⚠ **NOT best. HDOP 1.07 unverified, and BEATEN by TV — see §4** | moderate | good | **28 % of 50 ms blocks** |
+| **NOAA 162 MHz** | availability-limited | — | ~~⚠ **NOT best. HDOP 1.07 unverified, and BEATEN by TV — see §4**~~ **good** — HDOP 1.07–1.17 from NWS's own sites at public stand-ins; the TV figure it lost to was licence-city geometry (corrected 2026-12-26, §4) | moderate | good | **28 % of 50 ms blocks** |
 | **VOR 108–118** | AM class — 7e−9, minimum at τ≈20 s | nothing feeds its 9.1 ns cell | untested | moderate | **best of the VHF set** | continuous |
 | **HF WWV** | poor — propagation-limited | supplies only ms-class absolute time | — | **best — caesium-referenced and shares NO infrastructure with GNSS** | good | diurnal |
 
@@ -530,6 +533,14 @@ Geometry bonus: four weather transmitters give **HDOP 1.07**, better than the TV
 > (And note **Plano carries both a TV site and NOAA's KXI-58 on 162.400** — the two
 > services partly share sites, so their geometries are not independent either.)
 > Full figures: [`2026-08-31-chicago-tv-survey-stability-geometry.md`](measurements/2026-08-31-chicago-tv-survey-stability-geometry.md).
+>
+> ⚠ **CORRECTED 2026-12-26 (Survey, from the lead's finding): this block's correction is itself wrong, and NOAA is not
+> beaten.** The 0.70, the 297° and the 1.03 were computed from the TV stations' cities of licence. From the FCC's transmitter
+> coordinates, the 2026-08-31 heard set has 5 distinct sites (four downtown buildings and Portage IN), giving HDOP 180 at
+> O'Hare's reference point and 334 at Schaumburg: effectively singular. NWS's own NOAA sites (sourced 2026-11-06 from
+> `weather.gov`) give 1.07 to 1.17 at the same points [D, every site assumed heard]. And Plano's TV station transmits from
+> the Hancock Center, so the shared-site note falls too. **Among broadcast TV, the geometry role goes to no one**; FM's
+> suburban main sites and NOAA carry it. Full figures: the 2026-08-31 page, §5.
 >
 > **The general shape, which is why this is flagged and not just fixed:** a *derived* figure was
 > allowed to fill a role-table cell as "best" while the inputs it was derived from were never
