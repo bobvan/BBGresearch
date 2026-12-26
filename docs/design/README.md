@@ -88,9 +88,11 @@ heatsink and has to be sized as one — which a large plastic box does by brute 
 any vent is cut. Mixing the internal air is separately good for the oscillator, because a
 well-stirred box is isothermal and gradients are what an oscillator responds to.
 
-**Weak signals carry the positioning value.** Co-sited high-power transmitters give
-singular geometry no matter how strong they are; the dilution of precision comes entirely
-from scattered low-power sites.
+**~~Weak signals carry the positioning value.~~ Scattered sites carry the positioning value, whatever their
+power.** Co-sited high-power transmitters give
+singular geometry no matter how strong they are; ~~the dilution of precision comes entirely
+from scattered low-power sites.~~ *(Corrected 2026-12-26, Survey: in Chicago most low-power TV transmits from the
+same downtown buildings, and the spread comes from the suburban FM main sites; the `2026-08-31` page §5.)*
 
 ## Instrumentation built into the hardware
 
