@@ -260,11 +260,11 @@ FoB99). Read from the lead's copy of TimeHat's bbgld records, made at the halt.*
 
 ### Three antenna states, and the hours excluded [M]
 
-| state | from | to | watermark comb |
+| state | the antenna state held | census used here | watermark comb |
 |---|---|---|---|
-| first ledge (the page above) | 2026-12-25 00:42Z | 07:26Z | 32 kHz and a driven 1 Hz, in 90-minute blocks |
-| second window, evening | 18:25Z (first census round) | 22:19Z | 32 kHz |
-| second window, night | 23:53:56Z | 2026-12-26 14:03Z | 32 kHz from 00:59:27Z, not driven before |
+| first ledge (the page above) | to the move at 17:57Z on 2026-12-25 | 00:42Z to 07:26Z (the page above) | 32 kHz and a driven 1 Hz, in 90-minute blocks |
+| second window, evening | from 17:57Z (a new supply and a thicker cable at 18:19Z) to the step, which fell between 23:35:39Z and 23:53:56Z | 18:25Z to 21:56Z; none ran after 22:15Z | 32 kHz |
+| second window, night | from the step to the halt at 14:03Z on 2026-12-26 | TV from 01:05Z, FM from 01:26Z, to 13:56Z | 32 kHz from 00:59:27Z, not driven before |
 
 - **Evening to night is a change of antenna state, not of the receivers.**
   - At fixed gains, the census captures' ADC rms fell 5.7 to 6.7 dB at 98, 102 and 106 MHz, and 1.7 to 2.4 dB at 90 and
@@ -272,16 +272,17 @@ FoB99). Read from the lead's copy of TimeHat's bbgld records, made at the halt.*
   - Stations moved both ways in the census's own level estimate, some up 6 to 13 dB and others down 7 to 14 dB. That is a
     change of pattern, not a loss.
   - Every receiver setting in the two bracketing sidecars matches (the lead).
-  - The interval holds Bob's handling of the box, a keyboard at about 23:38Z, and a power cycle at 23:53:33Z. Nothing was
-    seen to move, and the cause is not identified. A connector disturbed without a visible move is the lead's candidate [A].
+  - The interval holds Bob's handling of the box, a keyboard at about 23:38Z, and a power cycle at 23:53:33Z. The monitor,
+    the whip and TimeHat did not move (Bob, 2026-12-26), and the cause is not identified. A connector disturbed without a
+    visible move is the lead's candidate [A].
 - **The HDMI cable to a monitor is not the cause.** Unplugged at 02:57Z, it moved the levels −3.7 to +2.4 dB in one step.
   They then held to 0.9 dB, as they had for the 1.5 h before.
 - **The outages:**
-  - At 22:19:11Z the i226 lost its PCIe link and the Wi-Fi went with it. bbgld ended, so no census ran until a boot at
-    23:35:01Z.
-  - From 23:49:06Z to 00:59:27Z came more link losses and reboots, and the change to a 2.5 GT/s link at 00:57Z (H-NIC-8
-    and H-NIC-9 in [`../design/rev-a-requirements-hat.md`](../design/rev-a-requirements-hat.md)). There was no link loss
-    after 00:57Z.
+  - At 22:19:14Z the i226 lost its PCIe link and the Wi-Fi went with it; the last GNSS PPS was timestamped at 22:19:11Z.
+    bbgld ended, so no census ran until a boot at 23:35:01Z.
+  - At 23:49:06Z the lead's live ASPM change cost the Wi-Fi, with no link loss (H-NIC-9). From 00:00:40Z came three more
+    link losses and reboots, then the change to 2.5 GT/s at the 00:57:18Z boot (H-NIC-8 and H-NIC-9 in
+    [`../design/rev-a-requirements-hat.md`](../design/rev-a-requirements-hat.md)). There was no link loss after that boot.
   - The census captures taken at the starts of those boots, 23:35:39Z and 23:53:56Z, ran with the comb not driven. They
     are used below only for levels and for one comb-off count. No HD Radio mark is used from 22:19:11Z to 00:59:27Z.
 
@@ -289,7 +290,7 @@ FoB99). Read from the lead's copy of TimeHat's bbgld records, made at the halt.*
 
 - **What is timed:**
   - The HD arm's mark (`bbgad_hdradio`): the L1 frame edge, timed against the watermark recovered from the same capture.
-  - The captures are the cold-start series' on the second Mini, every 30 minutes.
+  - The captures are the cold-start series' on the second Mini, 2E9C7DD7, every 30 minutes.
   - Each mark is put on GNSS through the F10N's PPS on SDP1 (the truth log), and read as its phase on the GPS-aligned L1
     frame grid (65,536/44,100 s).
   - The constant (path, cable and pin delays) is neither removed nor given. The figures below are stability only.
@@ -313,8 +314,9 @@ FoB99). Read from the lead's copy of TimeHat's bbgld records, made at the halt.*
   - The stock decode's reported sd matches its scatter (χ²/dof 1.2, 4 marks).
   - The folded decode's reported 1.65 µs is about 4× its scatter (χ²/dof 0.06, 19 marks, the outlier excluded).
 - **The station's flag says it is not locked to GPS.** SIS bit 65 read 0 on all four stock decodes (the folded decode
-  carries no SIS). The flag works in this arm, since FoB0's stations read both values. So the station holds like a
-  GPS-locked one while flagging that it is not [D].
+  carries no SIS). The flag works in this arm: on TimeHat's own records from FoB0 it reads 1.0 for some stations and 0.0
+  for others (352 and 730 marks; the lead, from `hdradio-marks.jsonl`). So the station holds like a GPS-locked one while
+  flagging that it is not [D].
 - **Against Chicago:** 4 of Chicago's 16 stations held within 1.5 µs over 8 h, on the X310. WCMW-FM held 1.8 µs over
   28.5 h, through an Airspy Mini and the watermark. Its edge sits about 0.72 s off the GPS frame grid (given to 10 ms,
   since it holds the path delay), within Chicago's range of 0.07 to 0.73 s.
@@ -328,21 +330,21 @@ FoB99). Read from the lead's copy of TimeHat's bbgld records, made at the halt.*
 | ATSC 1.0, over the state | 8 | 10 | **8** (6 to 7 per round) | **9** (7 to 9 per round) |
 | ATSC 3.0 | 0 | 0 | 0 | 0 |
 
-- **Counting** is the census arm's `--summary` on main, unchanged, run on each state's records. The night counts start at
-  the 00:55Z round, the first with the comb established.
+- **Counting** is the census arm's `--summary` on main, unchanged, run on each state's records. The night counts start
+  once the comb was established at 00:59:27Z: the TV items from 01:05Z and the FM captures from 01:26Z.
 - **The comb's cost to HD Radio depends on the placement.** On the first ledge, with the comb on, WCMW-FM decoded only
   intermittently. In the evening at the second window, also with the comb on, it decoded reliably, and in the night state
   intermittently again. So the comb costs a station near its decode edge, and the placement moves the station across
   that edge [D].
 - **The night state decoded RDS from two fewer stations than the evening.** One comb-off capture at 23:53:56Z, in the
   night state, decoded RDS from 11.
-- **Three stations newly heard.** The 100-homes check was rerun privately with them added, and its verdict is unchanged:
+- **Two stations newly heard.** The 100-homes check was rerun privately with them added, and its verdict is unchanged:
   about 9,900 housing units.
   - **FM 105.1, WGFM:** RDS, and its PI decodes to its own call. First decoded at 23:53:56Z, when the night state began.
   - **TV RF21, WFUP:** its ATSC 1.0 pilot was counted in both second-window states. Its field syncs were not heard in one
     0.7 s look, which does not settle it.
   - RF8 WGTQ and RF16 WTOM-TV, on the first ledge's list, were not counted at the second window.
-- **RF22, W22EL-D, is ATSC 1.0 on the air, although the FCC's facility record flags it ATSC 3.0** ("Nextgen TV" [Y]). A
+- **RF22, W22EL-D, is ATSC 1.0 on the air, although the FCC's facility record flags it ATSC 3.0** ("Nextgen TV: Y" in the record). A
   0.7 s look found field syncs throughout, and no census capture found a bootstrap. What the flag records (an authorization, a
   host arrangement or a plan) was not checked.
 
@@ -360,5 +362,5 @@ FoB99). Read from the lead's copy of TimeHat's bbgld records, made at the halt.*
 ## Records
 
 - Census rows, the night's tclook output and the private contour check are in NOTES, not committed. The Addendum's HD
-  marks on GNSS, and the rerun of the contour check with the three newly heard stations, are there too.
+  marks on GNSS, and the rerun of the contour check with the two newly heard stations, are there too.
 - Code: `tools/tclook.py` and `src/bbg/bbgad_census.py`, main 9e83279.
