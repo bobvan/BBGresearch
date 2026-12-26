@@ -111,7 +111,7 @@ needs ~100 Hz** — a cheap fix. On the FM pilot a 1.4 m/s cart has 5600× margi
 
 **So this role depends on the positioning-geometry column**, and that is where this survey's
 least convenient finding lives: Chicago's full-power towers are **co-sited**, a singular geometry,
-and the scattered low-power stations supply all the angular diversity. Anyone reaching for the
+~~and the scattered low-power stations supply all the angular diversity~~. Anyone reaching for the
 strong transmitters for a carry-in clock will reach exactly backwards. *(Corrected 2026-12-26: most
 of the low-power stations transmit from the same downtown buildings; "scattered" was their licence
 cities. Chicago's angular diversity is in its suburban FM main sites, and NOAA's; see §4 and the
