@@ -8,7 +8,7 @@ MEASURED unless marked [D] derived or [A] assumed. Preliminary: one pair of site
 
 Bob's question, 2026-12-10: *"Can we do some actual remote holdover tests where we don't discipline the clock from GNSS at
 all and just measure our software clock's offset?"*, and then: *"I want TimeHat's clock steered with observations from
-LonSky, but the steering should happen with a loop on TimeHat."* This is the **network GNSS** clock class (the charter's tiers): a clock
+LonSky, but the steering should happen with a loop on TimeHat."* This is the **network GNSS** clock class (the charter's *remote GNSS* tier): a clock
 without GNSS takes UTC via GPS from a clock that has it, through signals of opportunity both can hear.
 
 ## Result

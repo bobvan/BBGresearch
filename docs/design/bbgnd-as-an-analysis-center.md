@@ -89,7 +89,7 @@ a station-biased theta at nanosecond precision is a delay to the producer's site
 Same architecture, inverted publication rule.
 
 **BIPM does not fit as the whole.** TAI is independent of GNSS by construction; the charter is explicit that BBG is
-not (`docs/charter/project.md`). The network ensemble is a steered one whose origin is UTC via GPS, which is what
+not (`docs/charter/project.md`). The network ensemble is steered, with its origin UTC via GPS, which is what
 the IGS timescales are. Say "an analysis center for broadcast signals", not "a BIPM for Chicago".
 
 ## Raw GNSS observations from the sites
