@@ -543,17 +543,19 @@ anything before 2026-09-22 is NewHat, and between 09-22 and 09-27 is MadHat.
 - **Time-source tiers — the four clock classes** — DECIDED (Bob, 2026-09-24; defined in the charter 2026-09-28): use the
   **PTP `clockClass` tiers**, not stratum. Stratum numbers a hierarchy in which accuracy is *necessarily lost* moving down the
   tree; the BBG tiers describe the **provenance** of the time reference, not its accuracy — provenance and accuracy are
-  independent here (a remote holdover can be more accurate than a local one). The four:
+  independent here (a network holdover can be more accurate than a local one). The four (⚠ RENAMED 2026-12-26, Bob:
+  *remote* is now **network**, the *Local · network* entry below; the charter and the code (`bbgld_remote.CLASS`) still
+  say *remote* until they are revised):
 
   | class | the reference is… | what the clock is doing |
   |---|---|---|
   | **local GNSS** | this clock's own GNSS receiver, fix valid | disciplining its PHC from its own sky view |
-  | **remote GNSS** | another BBG clock that still has GNSS, reached by **time transfer over SoOP** (and the Internet for observations/corrections) | genuine TIME transfer: this clock's time is set by the remote clock's, across the denial boundary or the wall |
-  | **remote holdover** | a remote clock that has itself lost GNSS and is coasting | time transfer from a source that is only holding over |
+  | **network GNSS** (was *remote GNSS*) | other BBG clocks that still have GNSS, reached by **time transfer over SoOP** through bbgnd's products (and the Internet for observations/corrections) | genuine TIME transfer: this clock's time is set by theirs, across the denial boundary or the wall |
+  | **network holdover** (was *remote holdover*) | the network, whose clocks have themselves lost GNSS and are coasting | time transfer from a source that is only holding over |
   | **local holdover** | nothing external — the clock's own oscillator | coasting |
 
   ⚠ **"Holdover" here means FREQUENCY holdover**: the clock keeps time by running on a frequency reference (its oscillator,
-  or a broadcast carrier's stability) with **no time input** — it can only extend, never correct. **Remote GNSS is the
+  or a broadcast carrier's stability) with **no time input** — it can only extend, never correct. **Network GNSS is the
   contrast BBG exists for**: not holding over, but *transferring* UTC via GPS from a clock that still has it, using the
   broadcast signal as the transfer medium. Rank and report the class, never just the accuracy.
 - **bbgld** — the *BBG local daemon*: the ONE stateful process on a BBG clock. It OWNS the PHC (disciplines it from GNSS
@@ -577,11 +579,39 @@ anything before 2026-09-22 is NewHat, and between 09-22 and 09-27 is MadHat.
   the network solve, and is the trustworthy reference for hosts booting. **At least two per metro** — two detect a
   disagreement, three resolve it. `docs/design/bbg-time-distribution-and-trust.md`, `network-observability.md`.
   ⚠ **NOT an authority** (Bob, 2026-12-20): bbgnd is an **analysis center**, a collection and processing point for
-  common-view observations. A BBG clock takes its products (SigNetCorrs) as a remote FEED beside its own observations and
+  common-view observations. A BBG clock takes its products (SigNetCorrs) as a network FEED beside its own observations and
   decides for itself; its own evidence can refuse a product (the NTS path refuses a SigNetCorr 38 ms off). "Trustworthy
   reference for hosts booting" above is the 2026-09-27 wording, and it applies to bbgnd's role as an NTS source, which the clock
-  then weighs as it weighs any other. "Remote" in REMOTE mode and `bbgad@remote` names the feed, not who decides.
+  then weighs as it weighs any other. "Remote" in REMOTE mode and `bbgad@remote` names the feed, not who decides; ⚠ since
+  2026-12-26 say **network** for it in prose (*Local · network*, below), and the code names stay until renamed.
   `docs/design/bbgnd-as-an-analysis-center.md`, *The clock decides*.
+- **Local · network** (Bob, 2026-12-26) — the one distinction for where a clock's knowledge comes from, as in **bbgld**
+  (the *local* daemon) and **bbgnd** (the *network* daemon): **local** is what this clock knows here (its own GNSS, its own
+  arms, its own crystals, its local sig corrections); **network** is the sum of what is known across the metro (bbgnd's
+  products, its SigNetCorrs, the network ensemble). It replaces two words. **"Remote"**: the clock classes *remote GNSS* and
+  *remote holdover* are now **network GNSS** and **network holdover**, and the REMOTE mode retires (below). **"Paper
+  clock"**: now **network ensemble**, since the old name is exact to a metrologist and ironic to everyone else. The code
+  keeps `remote` (`bbgld_remote`, the REMOTE mode, `bbgad@remote`, the `remote_*` policy keys) until a rename
+  (`bbgad@network`), as `bbgnd_marks.Desk` kept its name.
+  **Source, not mode** (Bob: an ensemble holdover "shouldn't be a mode"). The executive's MODE says whether the clock holds
+  a fresh tie to UTC via GPS (LOCKED) or is coasting on an aging one (HOLDOVER). The SOURCE says where the tie comes from.
+  The clock class (*Time-source tiers*, above) is the pair:
+
+  | source | its tie to UTC via GPS | supplies | mode · class |
+  |---|---|---|---|
+  | **local GNSS** | fresh, here | time and frequency | LOCKED · local GNSS |
+  | **network ensemble** | fresh while the network's clocks have GNSS | time and frequency, or frequency only | LOCKED · network GNSS; HOLDOVER · network holdover once they lose it |
+  | **local ensemble** | aging since this clock last had GNSS, when its local sig corrections were measured | time with a growing bound, and frequency | HOLDOVER · local holdover (an "ensemble holdover") |
+  | **oscillator** | none | frequency only, from the crystal model | HOLDOVER · local holdover |
+
+  **Time and frequency, or frequency only, is a property of each MEMBER, and an ensemble inherits it.** An AM carrier or
+  the crystal model supplies frequency only. A labelled mark, NTS or GNSS supplies time as well. A label-free mark supplies
+  time only modulo its period (*Time mark · label*). So an ensemble whose surviving members are all frequency-only supplies
+  frequency only, however many there are. This is the frequency-ensemble and time-anchor-ensemble split (below), seen per
+  member. It maps onto PTP's own announce fields, `frequencyTraceable` and `timeTraceable`, with `timeSource`
+  TERRESTRIAL_RADIO [A: the mapping is not yet designed]. ⚠ Executive design, not code, as of 2026-12-26: today's REMOTE
+  mode (a clock with no GNSS, steering from bbgnd's products) is to retire into LOCKED with source *network ensemble* at
+  the executive rename.
 ## The survey
 
 Survey's vocabulary, from `docs/carrier-viability-ledger.md`, which carries the reasoning.
@@ -602,6 +632,9 @@ Survey's vocabulary, from `docs/carrier-viability-ledger.md`, which carries the 
   Old names are still accepted in host policy and schedule files and in heartbeats, whose wire carries an index.
   bbgld's state carries `mode`, with `phase` kept as an alias during the transition. The dense EXTINT log column is
   `exec_mode`.
+  ⚠ The code also carries **REMOTE** (a clock with no GNSS steering from bbgnd's products, 2026-12-20) and **ENDED**
+  (`bbgld.MODES`). REMOTE is to retire at the executive rename: under *Local · network* (2026-12-26) steering from the
+  network ensemble is LOCKED, and the SOURCE names where the tie comes from.
 - **SigClock · SigLocalCorr · SigNetCorr** — DECIDED (Bob, 2026-10-06). **"Sig" = signal, as in SoOP, and never sigma.**
   Code that meant sigma by `sig_*` was renamed to `sd_*` the same day.
   - **SigClock:** the clock behind **one observable signal**, its phase and rate against UTC via GPS. Named per signal,
@@ -634,7 +667,7 @@ Survey's vocabulary, from `docs/carrier-viability-ledger.md`, which carries the 
   - `docs/design/bbgnd-transmitter-filter.md`, `docs/design/inter-clock-exchange-over-ntrip.md`.
 - **Frequency ensemble · time-anchor ensemble** (Bob, 2026-12-20). Two ways of combining clocks; do not let one stand
   for the other. A **frequency ensemble** combines members' RATES into one timescale, weighted by stability: every
-  member contributes and an error is diluted (bbgnd's paper clock, its ensemble rate; the KF inside bbgld). A
+  member contributes and an error is diluted (bbgnd's network ensemble, its ensemble rate; the KF inside bbgld). A
   **time-anchor ensemble** combines independent statements of WHICH second, and where in it (NTS operators, SoOP labels
   and marks through an analysis center's products, the clock's own GNSS). It combines by AGREEMENT within each member's
   bound (Marzullo), never by averaging: a member outside its bound is refused by name, and a split is a detection.
@@ -643,19 +676,21 @@ Survey's vocabulary, from `docs/carrier-viability-ledger.md`, which carries the 
   operators for the second, and one SoOP for the fine time; a second broadcaster is a confirmation, not a requirement.
   Each clock forms its own time-anchor ensemble (`bbgld_coldstart.decide`); a frequency ensemble can be formed centrally.
   `docs/design/bbgnd-as-an-analysis-center.md`, *The clock decides*.
-- **Paper clock** (Bob, 2026-12-19, replacing "desk" as the name for what bbgnd maintains; the metrology term for a timescale
-  that exists only as computed numbers, formed from physical clocks it does not own, as TAI and the USNO master clock are; the
-  GPS community's "composite clock" is the same idea). bbgnd's paper clock is the ensemble of a metro's SigClocks, each a
+- **Network ensemble** (Bob, 2026-12-26; was **paper clock**, 2026-12-19, itself replacing "desk" as the name for what
+  bbgnd maintains): a timescale that exists only as computed numbers, formed from physical clocks it does not own, as TAI
+  and the USNO master clock are (the metrologist's *paper clock*; the GPS community's "composite clock" is the same idea).
+  ⚠ The name "paper clock" is RETIRED (Bob, 2026-12-26): exact to a metrologist, ironic to everyone else (*Local ·
+  network*, above). The network ensemble is bbgnd's ensemble of a metro's SigClocks, each a
   station's exciter observed by the BBG clocks that still have GNSS, weighted by observed stability and referenced to UTC via
   GPS through those producers. It has two outputs, and they map onto the mark and label vocabulary: the **ensemble rate**, the
   metro's second (the "slope"; a rate needs no label, so every track contributes, label-free ones included), and the **ensemble
   origin**, the metro's zero (the "intercept"; it needs labelled marks tied by GNSS-holding clocks, which is the tie and the
   station bias B). Bob's framing answers the role question: bbgnd does math; relaying and anonymizing are things it does on the
-  way, and the position-privacy rule falls out of the same place. ⚠ Not "metro paper clock": one bbgnd serves one metro by
+  way, and the position-privacy rule falls out of the same place. ⚠ Not "metro network ensemble" (nor, before, "metro paper clock"): one bbgnd serves one metro by
   definition (Bob). ⚠ As of 2026-12-19 the code estimates each SigClock's B and rate separately from the producers, which is the
-  INPUT stage of a paper clock; the cross-station combination is design, not code. ⚠ The members differ by four orders in
+  INPUT stage of the network ensemble; the cross-station combination is design, not code. ⚠ The members differ by four orders in
   stability (GPS-locked ATSC 3.0 against free-running HD exciters), so the ensemble rate rides on the locked stations, and in a
-  metro-wide GNSS loss those drift too: the paper clock transfers UTC via GPS across the denial boundary and does not replace it
+  metro-wide GNSS loss those drift too: the network ensemble transfers UTC via GPS across the denial boundary and does not replace it
   (the charter's point restated). **"Desk" is RETIRED** for the whole; the entry below keeps the mechanism and names the stages.
 - **Crystal model · rate gate** (Bob, 2026-12-23; replaces "frequency witness", the lead's working name of 12-22). The
   **crystal model** is a BBG clock's learned model of its OWN crystals: today three, the PHC's (the NIC oscillator), the
@@ -672,7 +707,7 @@ Survey's vocabulary, from `docs/carrier-viability-ledger.md`, which carries the 
   and age. The window is tight with long history in a familiar temperature band, wide with little history or at an
   unfamiliar temperature, and (for TIME, not frequency) wide without an RTC battery. It gates and weights claims and NEVER
   steers, so it bounds how FAST a liar can move the clock (0.1 ppm is 8.6 ms/day), not how far. ⚠ The counterpart of the
-  **paper clock**, not a kind of one: the paper clock models the metro's SigClocks (THEIR clocks), is built from what clocks
+  **network ensemble** (was paper clock), not a kind of one: the network ensemble models the metro's SigClocks (THEIR clocks), is built from what clocks
   are told and publishes a timescale; the crystal model models OUR crystals, is built from what the clock knows, and outputs
   only a prediction used as a check. ⚠ Not "witness": in a time-anchor ensemble a witness is an outside source counted by
   provenance, which the rate gate judges. Not "frequency store": storing is half of it (the NTP drift file, grown to one per
@@ -680,10 +715,10 @@ Survey's vocabulary, from `docs/carrier-viability-ledger.md`, which carries the 
   the observe-only RTC reader (`bbgad_rtc.py`, `bbg-rtcwitness.service`, live on four hosts since 2026-12-22), still says
   "frequency witness" in its docstring and unit until its rename to `bbg-rtcreader` at a later deploy.
 - **Marks desk · cold-start decision** (Bob's question, the lead's wording, 2026-12-18; Survey coined "Desk"; ⚠ RETIRED as a
-  name 2026-12-19 by Bob in favour of **paper clock** for what bbgnd maintains, the entry above; the intake stage it described is
+  name 2026-12-19 by Bob in favour of **paper clock** (renamed **network ensemble** 2026-12-26) for what bbgnd maintains, the entry above; the intake stage it described is
   **mark intake** (confirmed by Survey, 2026-12-19), and the code name `bbgnd_marks.Desk` stays until renamed). Two
   decision points were both being called "the desk" in the lead's reports; only one is named that in code.
-  - **Marks desk** → **mark intake** (bbgnd side; `bbgnd_marks.Desk`, Survey, 2026-12-18): the paper clock's input stage for MARK observations and their LABELS from producers (B = mark − label is what it estimates).
+  - **Marks desk** → **mark intake** (bbgnd side; `bbgnd_marks.Desk`, Survey, 2026-12-18): the network ensemble's input stage for MARK observations and their LABELS from producers (B = mark − label is what it estimates).
     It takes each producer's labelled or label-free marks off the caster, dedups and orders them, keeps one track per CONFIGURED
     SigClock with segments that restart on any change of a provenance key (receiver serial, chain, band-delay and retune
     calibration ids, the arm's core version, site-constant version), confirms a station bias B, raises and confirms step
