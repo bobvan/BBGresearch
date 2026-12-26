@@ -11,7 +11,7 @@ Not time itself — time between BBG clocks rides PTP/NTS. What has to cross is 
 | content | from → to | used by | latency budget |
 |---|---|---|---|
 | **per-SoOP observation**: "at GPS epoch t, arm X read z ± σ against my clock, and my clock was GNSS-referenced (class)" | every BBG clock → every peer / bbgnd | the peer's KF (`observe_tx`, which bbgkf already implements for REMOTE reports) and bbgnd's network solve | seconds — transmitter clocks are slow; the GLOSSARY correction-latency budget (half a carrier cycle: ~66 s AM, 3.2 s FM) bounds the carrier-phase arms |
-| **transmitter-clock correction**: "transmitter X's clock is offset by c ± σ (and rate r) against UTC via GPS, valid at t" | a GNSS-good clock (or bbgnd) → clocks in outage | the outage clock's KF — this is the **remote GNSS** clock class | as above |
+| **transmitter-clock correction**: "transmitter X's clock is offset by c ± σ (and rate r) against UTC via GPS, valid at t" | a GNSS-good clock (or bbgnd) → clocks in outage | the outage clock's KF — this is the **network GNSS** clock class | as above |
 | **raw GNSS observations** (standard RTCM MSM, e.g. 1077) | each site → peer | classic GNSS common-view time transfer between the sites — an INDEPENDENT check of the inter-site clock difference, the truth E(τ) is scored against | minutes; post-processing is fine |
 | **heartbeat / health** | all | liveness of the path itself (the lesson of every silent failure here) | 10 s |
 
@@ -44,7 +44,7 @@ Draft payload (one proprietary type, sub-typed; all times GPS, all values intege
 
 | sub-type | name | fields |
 |---|---|---|
-| 1 | **BBG-OBS** | reporter id; GPS epoch (s + ns); arm id (kind + transmitter id: ATSC channel + FCC facility id, FM/AM frequency + call, PN511/pilot/comb/EXTTS); value z (ns, LSB 0.1 ns, signed 40-bit); σ (ns); reporter clock class (local GNSS / remote GNSS / remote holdover / local holdover); flags (calibrated path? watermark proven?) |
+| 1 | **BBG-OBS** | reporter id; GPS epoch (s + ns); arm id (kind + transmitter id: ATSC channel + FCC facility id, FM/AM frequency + call, PN511/pilot/comb/EXTTS); value z (ns, LSB 0.1 ns, signed 40-bit); σ (ns); reporter clock class (local GNSS / network GNSS / network holdover / local holdover); flags (calibrated path? watermark proven?) |
 | 2 | **BBG-SIGCORR** | transmitter id; GPS epoch; clock offset vs UTC-via-GPS (ns); rate (ppb, LSB 0.001); σ_offset, σ_rate; reporter id and class; validity (s) |
 
 > **BBG-SIGCORR body versions (as built, `src/bbg/rtcm1313.py`).** Version 1: PN511 and the pilot (offset a double, ns).

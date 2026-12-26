@@ -77,7 +77,7 @@ y[s,j,k] = θ[j](t_k) + d[s,j]/c + b[s,j] + c[s](t_k) + e[s,k] + n[s,j,k]      (
 |---|---|---|
 | **withhold and predict** | treat FoB0 as in outage for a stretch: estimate `c[FoB0]` from FoB0's `y` and the filter's `θ` built from FoB1 alone, and compare with FoB0's own GNSS (~7 ns truth) | raw same-slot common view (132/190 ns) and hourly averages (31–77 ns) |
 | **coverage** | fraction of withheld errors inside the claimed 1σ | must be ~68 %. This is what validates Q |
-| **coast** | also withhold FoB1's updates for τ minutes, so `θ` is predicted on its rate alone, the remote-holdover class | gives the measured **E(τ)** curve the project is after |
+| **coast** | also withhold FoB1's updates for τ minutes, so `θ` is predicted on its rate alone, the network-holdover class | gives the measured **E(τ)** curve the project is after |
 | **shared-term model** | multi-channel estimate with and without the σ_e term | tells whether modelling `e` buys anything over one channel |
 
 With two sites bbgnd **can** smooth, predict and resolve rates. It **cannot** tell which site is wrong, locate a

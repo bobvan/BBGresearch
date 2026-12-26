@@ -1229,7 +1229,7 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
       timestamps SDP0 every second (item 5).
     - **What bbgld must check before each toggle** (configurable in host policy). *Bob approved the defaults below
       on 2026-10-20: {LOCKED}, 3σ at 100 ns, 60 s.*
-      - **Mode is in the allowed set.** Default {LOCKED}. HOLDOVER and the remote-GNSS classes are opt-in, each with
+      - **Mode is in the allowed set.** Default {LOCKED}. HOLDOVER and the network-GNSS classes are opt-in, each with
         its own error bound. CALIBRATING is never allowed, because it lets the PHC drift on purpose.
       - **Accuracy:** the estimated time error, \|bias\| + k·σ from the KF, is at or below a threshold. Proposed default:
         k = 3, 100 ns. In LOCKED, TIM-TM2's measurement of SDP0 against GNSS is the direct evidence, and it must be

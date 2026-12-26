@@ -10,7 +10,7 @@ bbgnd now takes labelled marks from HD Radio and ATSC 3.0 stations observed at G
 estimates each station's clock (its bias against UTC via GPS and its rate) from them. Bob asked whether the
 right picture is the one the GNSS community already has: an **analysis center** (AC) processing a network of
 observation sites against a set of sources, or **BIPM** forming a timescale from contributed clocks. The answer
-is that the AC picture fits, closely enough to use on a slide, and that BIPM enters only for the paper clock.
+is that the AC picture fits, closely enough to use on a slide, and that BIPM enters only for the network ensemble.
 This page records the mapping and the places it bends, so the slides and the papers draw on one text.
 
 ## The mapping
@@ -18,10 +18,10 @@ This page records the mapping and the places it bends, so the slides and the pap
 | GNSS / IGS | BBG | what carries over |
 |---|---|---|
 | a tracking station: a receiver at a known position with a local clock, posting raw observations to a center it trusts with its coordinates | **bbgld**, a BBG clock with GNSS | the role, the trust model (the center holds the coordinates), the one-way flow of observations |
-| an **analysis center**: takes the network's observations, estimates per-source parameters, publishes products | **bbgnd**, one per metro | the function. The mark intake is the AC's clock estimation; the paper clock is its reference timescale |
+| an **analysis center**: takes the network's observations, estimates per-source parameters, publishes products | **bbgnd**, one per metro | the function. The mark intake is the AC's clock estimation; the network ensemble is its reference timescale |
 | a satellite clock product: an offset and a drift per satellite, with an epoch and an uncertainty | a **SigNetCorr**: a station bias B and a rate per SigClock, with its epoch, its sd and its age | the product, including its ageing: a consumer propagates offset plus drift times age in both worlds |
 | real-time SSR clock corrections streamed over NTRIP in RTCM messages | the 1313 SIGCORR frame over NTRIP | literal: same transport, same message family, same latency reasoning (the correction-latency budget) |
-| the IGS timescale (IGST, IGRT): an ensemble of station and satellite clocks, steered to GPS time, that the clock products are referenced to | the **paper clock**: the ensemble of a metro's SigClocks, its origin UTC via GPS through the GNSS-holding sites | this is the BIPM-like part, and it is the IGS version of it, not TAI: a steered ensemble, not an independent one |
+| the IGS timescale (IGST, IGRT): an ensemble of station and satellite clocks, steered to GPS time, that the clock products are referenced to | the **network ensemble**: a metro's SigClocks combined, its origin UTC via GPS through the GNSS-holding sites | this is the BIPM-like part, and it is the IGS version of it, not TAI: a steered ensemble, not an independent one |
 | several ACs and a combination center | **at least two bbgnd per metro**: two detect a disagreement, three resolve it | the redundancy argument is the same one |
 | clock-jump detection on a satellite clock | the station-bias **step detector** and its age on every published B | the ch22 re-reference and WBBM's 38 ms step are the events it exists for |
 | PPP time transfer: a user at a KNOWN position applies the products and recovers time | a BBG clock without GNSS at a known position anchoring from SigNetCorrs (the cold start, then the KF) | geometry drops out at a known position in both; one source suffices for time |
@@ -29,8 +29,8 @@ This page records the mapping and the places it bends, so the slides and the pap
 | satellite **orbits**, estimated by the AC from the network | transmitter **phase centers**, one per SigClock | the inverse problem exists in both; see the next section for why ours is harder, not easier, for being static |
 
 Vocabulary that follows: bbgld is an **observation site** (or a station, where the GNSS reader will hear it
-right); bbgnd is an **analysis center for signals of opportunity**; a SigNetCorr is a **clock product**; the paper
-clock is the **reference timescale** the products are expressed against.
+right); bbgnd is an **analysis center for signals of opportunity**; a SigNetCorr is a **clock product**; the network
+ensemble is the **reference timescale** the products are expressed against.
 
 ## The clock decides: products are a witness, not an authority
 
@@ -49,7 +49,7 @@ and the two kinds of combination it meets are different in kind:
 | combines | members' RATES (and phase continuity) into one timescale | independent statements of WHICH second, and where in it |
 | how | weighted by stability; every member contributes, and an error is diluted by the others' weight | by AGREEMENT within each member's bound (Marzullo); a member outside its bound is refused by name, a split is a detection; never averaged |
 | members counted by | weight | PROVENANCE: the servers of one NTS operator are one witness, and every SoOP anchor resting on one bbgnd and its producers is one witness |
-| who forms it | can be formed centrally: bbgnd's paper clock (its ensemble rate); locally, the KF inside bbgld | each clock, for itself: `bbgld_coldstart.decide` |
+| who forms it | can be formed centrally: bbgnd's network ensemble (its ensemble rate); locally, the KF inside bbgld | each clock, for itself: `bbgld_coldstart.decide` |
 | a bad member is | a weighting problem | a detection |
 
 So bbgnd's SigNetCorrs enter a clock's time-anchor ensemble as one witness among the clock's own: its NTS reads (at
@@ -89,7 +89,7 @@ a station-biased theta at nanosecond precision is a delay to the producer's site
 Same architecture, inverted publication rule.
 
 **BIPM does not fit as the whole.** TAI is independent of GNSS by construction; the charter is explicit that BBG is
-not (`docs/charter/project.md`). The paper clock is a steered ensemble whose origin is UTC via GPS, which is what
+not (`docs/charter/project.md`). The network ensemble is steered, with its origin UTC via GPS, which is what
 the IGS timescales are. Say "an analysis center for broadcast signals", not "a BIPM for Chicago".
 
 ## Raw GNSS observations from the sites
@@ -124,4 +124,4 @@ the sites, not GNSS.
 - `timehat-cold-start-from-bbgnd-experiment.md`: the consumer that applies the products, and the experiment running it.
 - `network-observability.md`: what the center can and cannot see.
 - `gnss-failure-classes.md`: why the ensemble transfers UTC via GPS across a denial boundary and does not replace it.
-- GLOSSARY: *Paper clock*, *SigClock · SigLocalCorr · SigNetCorr*, *Time mark · label · tie · station bias*, *HDOP*, *TDOP*.
+- GLOSSARY: *Network ensemble*, *SigClock · SigLocalCorr · SigNetCorr*, *Time mark · label · tie · station bias*, *HDOP*, *TDOP*.

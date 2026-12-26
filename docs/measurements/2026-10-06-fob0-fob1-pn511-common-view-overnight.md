@@ -87,7 +87,7 @@ points at each session's **timing reference**: the 30.048 MHz tuner-mode epoch f
 
 - ~~**The design's split is confirmed by measurement.** A single site cannot use PN511 as a holdover arm.~~ **Corrected
   above:** a single site can follow the station with a rate model, at ~80–190 ns. A correction from a GNSS-good site
-  removes the station clock entirely, and is the stronger form (the remote-GNSS clock class).
+  removes the station clock entirely, and is the stronger form (the network-GNSS clock class).
 - **The 50 ns closure gate** in `bbgad@pn511` is set for HF direct sampling. For a 30 MHz tuner-mode epoch, 140 ns is
   the measured spread. Gate at a multiple of the run's own spread, never a constant.
 - **NewHat's +100 ms TIM-TM2 samples recurred,** 798 of them from 07:01:43 to 10:22:25Z, the same time of night as

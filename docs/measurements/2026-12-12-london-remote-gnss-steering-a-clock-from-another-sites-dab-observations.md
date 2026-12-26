@@ -1,11 +1,14 @@
-# Remote GNSS in London: one clock steered only by another site's broadcast observations (2026-12-10 to 12)
+# Network GNSS in London: one clock steered only by another site's broadcast observations (2026-12-10 to 12)
+
+*The clock class in the title was called **remote GNSS** until 2026-12-26 (GLOSSARY, *Local · network*); the file
+name keeps the old name so that links hold.*
 
 **The lead (the steering loop, the sequences, this page) and Survey (the DAB observations and their pairing).
 MEASURED unless marked [D] derived or [A] assumed. Preliminary: one pair of sites, one crystal, three days.**
 
 Bob's question, 2026-12-10: *"Can we do some actual remote holdover tests where we don't discipline the clock from GNSS at
 all and just measure our software clock's offset?"*, and then: *"I want TimeHat's clock steered with observations from
-LonSky, but the steering should happen with a loop on TimeHat."* This is the charter's **remote GNSS** class: a clock
+LonSky, but the steering should happen with a loop on TimeHat."* This is the **network GNSS** clock class (the charter's *remote GNSS* tier): a clock
 without GNSS takes UTC via GPS from a clock that has it, through signals of opportunity both can hear.
 
 ## Result
@@ -130,7 +133,7 @@ by −1 ns/s per ppb. Overnight, 65 steps: **−1.00 ± 0.05** (Caleb's regressi
 - So the levers are a steadier oscillator, faster analysis, or more signals per minute, in that order of likely gain.
 
 ## What this does and does not show
-- **Shows:** the remote-GNSS data flow end to end at two real sites: observations made at both, exchanged between the two
+- **Shows:** the network-GNSS data flow end to end at two real sites: observations made at both, exchanged between the two
   Pis directly, paired and filtered on the clock under test, steering its PHC by frequency alone; and that DAB common view
   between these sites, on consumer receivers, gave about 100 ns per two-minute capture over one night, with the biases
   learned against GNSS until its loss (per-capture noise within a block 30 to 120 ns; the rest is frozen-bias error).

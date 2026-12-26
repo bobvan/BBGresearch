@@ -8,7 +8,7 @@ are the house ones: [M] measured, [D] derived, [A] assumed, [code] what the code
 Bob, 2026-12-20: *"a geographically-distributed set of clocks around the Chicago metro, all contributing to metro
 area frequency and time ensembles."* The two ensembles are the GLOSSARY's. A **frequency ensemble** combines rates and
 dilutes an error. A **time-anchor ensemble** combines independent statements of which second it is, by agreement, and
-counts members by provenance. bbgnd's **paper clock** is the frequency ensemble plus an origin. Each clock forms its own
+counts members by provenance. bbgnd's **network ensemble** is the frequency ensemble plus an origin. Each clock forms its own
 time-anchor ensemble.
 
 ## Where we are (2026-12-20)
@@ -27,7 +27,7 @@ bbgnd's mark intake today [code, `src/bbg/bbgnd_marks.py`]:
 - It publishes theta **reference-relative**: theta includes the path from the transmitter to the reference producer's
   site. That is right for a consumer at the reference's site, which TimeHat is. Any other consumer is off by its path
   difference.
-- It forms no combination across stations. The paper clock is design.
+- It forms no combination across stations. The network ensemble is design.
 
 ## What a metro network needs, in the order the pieces block each other
 
@@ -136,12 +136,12 @@ between-site error. It is measured continuously, with no blind and no TICC.
 With two producers this can start as soon as geometry lands: withhold NewHat, predict it from MadHat's products, and
 take NewHat's own GNSS as truth. It is the most direct demonstration that distributed sites contribute.
 
-### 6. The paper clock, and a second bbgnd [D]
+### 6. The network ensemble, and a second bbgnd [D]
 
 - **The ensemble rate** combines every station's rate, weighted by stability. It rides on the GPS-locked members (RF12
   and the GPS-referenced ATSC 1.0 stations), because the free-running HD exciters are four orders less stable.
 - **The ensemble origin** needs labelled marks tied by producers that hold GNSS.
-- **In a metro-wide GNSS loss** the paper clock carries UTC via GPS across the denial boundary; it does not replace GPS
+- **In a metro-wide GNSS loss** the network ensemble carries UTC via GPS across the denial boundary; it does not replace GPS
   (the charter).
 - **A second bbgnd** (the GLOSSARY's "at least two per metro") detects a fault in the first. It counts as a second
   time-anchor witness only if its products rest on producers the first does not use.
@@ -208,7 +208,7 @@ take NewHat's own GNSS as truth. It is the most direct demonstration that distri
 - **M3. RF12 at NewHat.** Label-free from an RTL slice if the test passes, otherwise from the Mini.
 - **M4. FoB2 and FoB3.** Four well-spread producers make the phase centres solvable and give three producers per
   SigClock.
-- **M5. The paper clock, and a second bbgnd.**
+- **M5. The network ensemble, and a second bbgnd.**
 
 ## Decisions for Bob
 

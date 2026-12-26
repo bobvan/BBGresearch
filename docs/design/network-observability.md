@@ -50,7 +50,7 @@ declaring a reference clock. **BBG should fix a GNSS-locked observer.**
 separate a transmitter's clock from its own receiver delay, however long it watches. That
 is why `bbgkf` carries `tx_i` and `path_i` as separate states that are *locally
 unobservable* and become observable when a peer reports — the tier boundary between
-"remote GNSS" and "remote holdover" is this rank change, not a mode anyone switches.
+"network GNSS" and "network holdover" is this rank change, not a mode anyone switches.
 
 ## Result 2 — phase centres solve too, from four well-spread observers
 
@@ -228,7 +228,7 @@ Two defences, and both are wanted:
 Note the consequence for tiering: **a short-range signal can be a perfectly good FREQUENCY
 reference — locally observed, locally found stable — while never becoming a PHASE
 reference**, because the dispersed observations needed to solve its position may never
-exist. That is not a defect in the signal; it is the remote-holdover tier doing its job,
+exist. That is not a defect in the signal; it is the network-holdover tier doing its job,
 and it is why the tiers are properties of the observation path rather than of the signal.
 A dense-rooftop area with many independent operators could eventually promote such a
 signal; most places will not.

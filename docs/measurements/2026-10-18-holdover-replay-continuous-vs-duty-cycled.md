@@ -60,7 +60,7 @@ Rerun data (the lead's working copy, not an archive): ~/bbg-tt/d-replay-d0ref/ (
 that gives the measurement floor, record ADEV, and the 30 s peak shown to be a hole artefact. The first version said "the i210
 XO still binds"; for MadHat that was **wrong**: at its optimum MadHat is mostly measurement-limited.*
 
-On run5's night, a simulated **remote-GNSS** clock is steered only by continuous PN511 time transfer on ch33 from the other
+On run5's night, a simulated **network-GNSS** clock is steered only by continuous PN511 time transfer on ch33 from the other
 site's GNSS-locked clock. Over 1-hour simulated GNSS outages, **conditional on the transfer chain being unbroken** (scorable
 outages exist in two of run5's pieces only; the chain broke 8 times in 8 h):
 

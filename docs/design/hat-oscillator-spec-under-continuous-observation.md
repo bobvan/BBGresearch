@@ -166,7 +166,7 @@ this page sets how far each must go.
 Per `docs/reference/holdover-specs-industry-context.md`, state error after a fixed duration with the temperature
 condition in the line, and keep broadcast-aided and oscillator-alone in separate sentences.
 
-**Broadcast-aided** (remote GNSS through continuous observation, transfer chain unbroken):
+**Broadcast-aided** (network GNSS through continuous observation, transfer chain unbroken):
 
 - **Projected for a part that meets rows 1–3** [D]: √(F² + 10²) ns rms, held for the length of the outage. With today's
   one-channel transfer floor, that is **~30 ns rms at τ_L 60 s** (F = 28.2 ns), or ~27 ns at the 120 s stretch

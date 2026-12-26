@@ -157,7 +157,7 @@ transfer.
 
 **Software: the long pole, and it is ours, not Friday's.**
 - bbgld today leaves STARTING only on "first valid EXTINT".
-- In HOLDOVER it holds a frequency; it does not steer from SoOP. Steering from SigNetCorr ("remote GNSS") is not
+- In HOLDOVER it holds a frequency; it does not steer from SoOP. Steering from SigNetCorr ("network GNSS") is not
   implemented.
 - So a never-GNSS bbgld needs, in order:
   - **(i) A never-GNSS start and measure-only mode: NEW CODE, small but real** (Caleb's read of origin/main, 10-16).
@@ -173,7 +173,7 @@ transfer.
       window. ⚠ bbgld's EXTINT is TIM-TM2 from a u-blox receiver timing the PHC's PPS, not a raw EXTTS. So the interim
       needs a receiver on TimeHat (PePPAR's F9T on the TimeHAT, if fitted and Bob agrees) or a new EXTTS-as-EXTINT path [A].
   - **(iii) Steering from the KF with SigNetCorr in**, via `bbgad@exchange-in` → `observe_tx`. This is the real
-    remote-GNSS clock.
+    network-GNSS clock.
   - **(iv) bbgnd off the 240 s solve cadence** (Bob, 10-16): event-driven, or at least at the fastest clock's cadence.
 - Friday's hardware is useful from the interim on; the never-GNSS result needs (i).
 
