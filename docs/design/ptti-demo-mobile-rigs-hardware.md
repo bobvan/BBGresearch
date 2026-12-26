@@ -52,6 +52,8 @@ transmit bursts draw current peaks that a marginal supply turns into brownouts, 
 need. (Joining a new network from the console is one `nmcli` command; never restart NetworkManager or bounce an interface
 on these hosts, which un-arms the pins.)
 
+**Put the hotspot on 5 GHz, and leave the NIC's link at its declared state** (Hardy and the lead, 2026-12-25; H-NIC-9). On TimeHat at FoB99, forcing the i226's PCIe link out of its L1 power state lost the 2.4 GHz Wi-Fi within 5 s, and scans then found no network at all [M]. A 5 GT/s link radiates broadband across the 2.4 GHz band, and much less across 5 GHz [D]. So set the phone's hotspot to 5 GHz if it offers one, never change ASPM live on a rig that reaches its network over Wi-Fi, and record the link state with the run. A rev-A board's i210 runs at 2.5 GT/s, which puts 2.4 GHz near a null in its emission [M speed, D spectrum], but TimeHat's i226 does not.
+
 **Size it** [D, from estimates to be replaced by measurement]: the Pi 5 under decoding load, two Minis and a GNSS receiver
 come to roughly 8–12 W, so about 100 Wh for an 8-hour day. Measure the real draw with a USB power meter during the load
 test. ⚠ **If the rig flies to PTTI:** spare lithium batteries go in carry-on only, up to 100 Wh each without airline
