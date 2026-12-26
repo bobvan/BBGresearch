@@ -8,7 +8,7 @@ TimeHat observed for the week); their locations are not published.
 ## In one paragraph
 
 We took two BBG clocks to London, left one running on a roof, surveyed what a European city offers for time transfer,
-and ran the project's first **remote-GNSS** test: a clock with its GNSS withheld was steered for 8.25 hours using only
+and ran the project's first **network-GNSS** test: a clock with its GNSS withheld was steered for 8.25 hours using only
 broadcast observations shared with the other site, and held 0.63 µs rms while the same clock, coasting, drifted 28 µs in
 an hour. Digital radio (DAB) turned out to be the best signal we have measured anywhere: every multiplex heard is within
 2 ppb of GPS in carrier, and two-site observations agree with GNSS truth to about 100 ns per capture on consumer
@@ -66,7 +66,7 @@ The contrast with Chicago is the survey's headline: there, TV pilots spread over
 zero; in London every DAB multiplex sits within 2 ppb of zero, as a single-frequency network's need for common
 timing would explain [D]. Half the DVB-T multiplexes do not share that discipline.
 
-## 4. Remote GNSS: the main experiment
+## 4. Network GNSS: the main experiment
 
 **Page:** `2026-12-12-london-remote-gnss-steering-a-clock-from-another-sites-dab-observations.md` (reviewed by Survey and
 Caleb), tools in `tools/remote_gnss/`.
@@ -87,7 +87,7 @@ Caleb), tools in `tools/remote_gnss/`.
 ## 5. What it changes
 
 - **For the papers and talks:** London adds a second city and a second kind of network to the survey; DAB at zero
-  beside Chicago's spread is a one-slide result, and the remote-GNSS night is the first end-to-end demonstration of the
+  beside Chicago's spread is a one-slide result, and the network-GNSS night is the first end-to-end demonstration of the
   charter's central class.
 - **For the hardware:** a steadier oscillator is now the measured limit of remote steering; quiet failures need
   detection per receiver; the Pi 5's own I/O block and a clock generator with several comb outputs are both on the FoB0
@@ -101,5 +101,5 @@ Caleb), tools in `tools/remote_gnss/`.
   and the two-site DAB identification.
 - The test of what makes one DAB multiplex two-state (the identifiers are archived).
 - LonSky's resilience work and its monitoring.
-- Data: the paired raw behind the remote-GNSS result is archived with checksums; the LF, DVB-T and FM pairs are on
+- Data: the paired raw behind the network-GNSS result is archived with checksums; the LF, DVB-T and FM pairs are on
   storage that is not backed up.

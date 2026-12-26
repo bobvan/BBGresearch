@@ -106,7 +106,7 @@ Quoted per year, with no conditions:
        3 µs at 4 h.
      - This is as expected for an XO. No vendor quotes a TCXO or XO at hours, so there is no closer row to compare with.
    - **Broadcast-aided.** This is what the transfer adds, and no vendor row is comparable, because it is
-     remote-GNSS time transfer and not an oscillator coasting. SPEC LINE v3 measured bbgld in HOLDOVER steered by
+     network-GNSS time transfer and not an oscillator coasting. SPEC LINE v3 measured bbgld in HOLDOVER steered by
      duty-cycled broadcast: **0.79 µs rms on MadHat and 1.18 µs on NewHat at 2 h**.
      - That is 26× and 156× better than the oracle hold.
      - It is still about 40× and 59× over the 20 ns target.

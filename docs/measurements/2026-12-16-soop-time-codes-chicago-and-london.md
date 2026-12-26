@@ -66,7 +66,7 @@ with milliseconds. Block 12B (EId CE15, recorded as BBC National) sends only the
 - **FiL1** (TimeHat, in the hotel room).
   - Two receivers: the RSPduo from 12-08 10:46Z until its whip path failed at about 05:20Z 12-09, then the Airspy R2 at
     2.5 MS/s from 12-10 13:33Z.
-  - The PPS comes from TimeHat's PHC under its GNSS servo, except during the remote-GNSS tests of 12-10 to 12-12.
+  - The PPS comes from TimeHat's PHC under its GNSS servo, except during the network-GNSS tests of 12-10 to 12-12.
   - Runs to 12-12 06:04Z.
 - **Coverage.** Five of the six blocks that FiL0 rotates through send the long form, and 12B sends the short form. 11C is on
   air at FiL0 (weak, measured by Caleb on 12-10) but was not in the rotation. 12D was not detected. Small-scale DAB was not
@@ -93,7 +93,7 @@ with milliseconds. Block 12B (EId CE15, recorded as BBC National) sends only the
     −0.1 ms. During those captures TimeHat's PHC was 51 to 73 µs late by its own GNSS (TM2 truth, measured by the lead),
     because its GNSS servo was stopped for a free-run test from 19:40Z to 22:40Z. The PHC crossed 50 µs at about 21:54Z, which
     is where the exclusions start. A late PPS makes the null arrive early against it, hence the negative sign.
-  - **No other period of the remote-GNSS tests put the PHC more than 50 µs off.** The extremes were −28.5 µs and +17.4 µs.
+  - **No other period of the network-GNSS tests put the PHC more than 50 µs off.** The extremes were −28.5 µs and +17.4 µs.
     That agrees with no other capture leaving its value.
 - **Is the 0.9 s the network's, or our code's?** Both sites run the same code (`dab_pps.py`, `dab_fic.py`) against a PPS from a
   GNSS servo, so agreement between them cannot rule out an error in that code. Caleb checked the three ways the code could make

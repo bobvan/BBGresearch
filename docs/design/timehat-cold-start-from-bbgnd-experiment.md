@@ -14,7 +14,7 @@ stably biased narrowband anchor; use the X310 for ATSC 3.0 only if needed.*
 
 ## What it tests that nothing has yet
 
-London's remote-GNSS run steered TimeHat from another site's DAB observations, but **its per-signal biases were learned
+London's network-GNSS run steered TimeHat from another site's DAB observations, but **its per-signal biases were learned
 from TimeHat's own GNSS before the loss**, so it was a holdover aid, "not yet time transfer to a clock that never had
 GNSS" ([`2026-12-12` London page](../measurements/2026-12-12-london-remote-gnss-steering-a-clock-from-another-sites-dab-observations.md),
 *What this does and does not show*). This experiment removes that: TimeHat starts with no time, no learned bias and no

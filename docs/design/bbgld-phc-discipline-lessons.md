@@ -364,7 +364,7 @@ microseconds:
    and false "drift" (`2026-10-06-signetcorr-recovers-madhat-free-run.md`, amended).
 
 **The rule:** a phase observation is a value at a time. On a disciplined clock the time hardly matters, at a few ns/s.
-On a free-running or holdover clock, which is exactly when the remote-GNSS arms matter, it is the observation.
+On a free-running or holdover clock, which is exactly when the network-GNSS arms matter, it is the observation.
 **To build:** timestamped observations in bbgld, with the KF predicting to the observation epoch. The arm-side
 extrapolation is a stopgap that borrows the KF's own frequency.
 

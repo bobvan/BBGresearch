@@ -28,7 +28,7 @@ on GNSS, so FoB0's true clock offset is 0 within its own ~7 ns rms.
 - **The filter's combined estimate (83 ns) beats the best single channel (95 ns)** and all three channels averaged.
 - **Coasting does not grow the spread.** With FoB1 also withheld, the smoothed-ε spread stays at 49–101 ns through
   1 h and 2 h windows, no worse than while FoB1 updates. The **mean wanders 100–250 ns** across those windows.
-  - So the measured stations' rates carry time for **at least 2 h at the ~100–250 ns level**, the remote-holdover class.
+  - So the measured stations' rates carry time for **at least 2 h at the ~100–250 ns level**, the network-holdover class.
   - With 12–20 slots per coast bin, that is an indication, not an E(τ) curve.
 
 ## What this does not yet establish

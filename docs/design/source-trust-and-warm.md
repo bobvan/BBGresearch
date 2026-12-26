@@ -49,7 +49,7 @@ kinds** (the `kind` an arm declares).
 | GNSS with OSNMA (Galileo navigation-message authentication) | **perhaps** — open | it authenticates the message; it does not prove the signal arrived by the right path (meaconing) |
 | several **NTS** servers | **yes** | each is authenticated, so they cannot be spoofed together by a path attacker |
 | several plain **NTP** servers | **no** | one on-path attacker can spoof them all at once |
-| broadcast SoOP arms (PN511, pilots) | open | independent of *local* GNSS, but their corrections come from other clocks' GNSS (remote GNSS) |
+| broadcast SoOP arms (PN511, pilots) | open | independent of *local* GNSS, but their corrections come from other clocks' GNSS (network GNSS) |
 
 ## The WARM frequency limit — an example
 
