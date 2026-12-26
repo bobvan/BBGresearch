@@ -5,6 +5,10 @@ Station list published with Bob's agreement of 2026-12-25 ("OK to publish the st
 gives no signal levels, and no per-station decode rates either, since a rate shows which stations sit near this site's
 detection edge (the lead's review). The comb's effect is given in aggregate.*
 
+*Named **FoB99** on 2026-12-25 (GLOSSARY); this page predates the name and calls it "this site". The night of 2026-12-25
+to 26 at a second window, and the HD Radio station timed against the watermark over 28.5 h, are in the
+[Addendum of 2026-12-26](#addendum-2026-12-26-fob99s-second-window-and-the-night).*
+
 ## The question
 
 Bob, 2026-12-25: *"One way to think of our goal in surveying this remote spot is to juxtapose it against Chicago and
@@ -19,7 +23,8 @@ and this remote site."* And earlier: *"Can you go farther than a simple census t
   **no ATSC 3.0** against 2, and **one HD Radio station** against 2 [M].
 - **The one frame-stamped, GPS-type time source heard here is one HD Radio station, WCMW-FM 103.9.** Its frame label held
   constant to **0.04 ms sd over 2 h** (nine readings against GNSS, in both comb states) [M]. On this rig it decodes
-  reliably with the watermark comb off and only intermittently with it on.
+  reliably with the watermark comb off and only intermittently with it on. *(Amended 2026-12-26: timed against the
+  watermark, its frame edge held 0.4 µs sd overnight and 1.8 µs over 28.5 h, across both placements; the Addendum.)*
   - Chicago has more of everything in this class. RF12's ATSC 3.0 frames arrive within about 15 ns rms of a constant
     between steps, and 6 of 16 HD Radio stations' frame edges stay within 4.1 µs over 8 h.
   - London has DAB, whose time code is constant to 0.05 ms for a week at two sites.
@@ -192,7 +197,8 @@ They were measured on other receivers, so only the classes compare, not the digi
     (`bbgad_hdradio`).
   - That is the same kind of whole-hours-plus-seconds error the Chicago stations show.
   - The fraction of a second also holds the path delay, so it is given only to 10 ms.
-- **What was not read:** the station's "time locked to GPS" flag (SIS bit 65).
+- **What was not read:** the station's "time locked to GPS" flag (SIS bit 65). *(Read 2026-12-26: it says not locked,
+  while the station's timing holds as if it were; the Addendum.)*
 - **A correction on the way:** the raw readings spread over 4.2 ms. That spread was our sample clock, not the station.
   The Airspy loses 8,192 samples at some retunes, and its delivery latency follows the CPU clock. A single intercept per
   capture put later segments a step early (tclook's history; Caleb's latency page).
@@ -210,10 +216,11 @@ They were measured on other receivers, so only the classes compare, not the digi
 
 ## What it means for a BBG clock here [D]
 
-- **Holdover from a single HD Radio station is possible here. Remote GNSS is not.**
+- **Holdover from a single HD Radio station is possible here. Network GNSS is not** (*network GNSS* was *remote GNSS*
+  until 2026-12-26, GLOSSARY).
   - A BBG clock that had GNSS once could learn WCMW-FM's label offset and keep time from its frame edges.
   - That holds to the station's own stability, which the two hours here bound only at 0.04 ms, and only while the offset
-    stays put.
+    stays put. *(2026-12-26: now 0.4 µs sd over 28.5 h, timed against the watermark; the Addendum.)*
   - This is the DAB recipe of the London page, with one transmitter in place of five ensembles.
   - Nothing else here offers it.
 - **The marks that serve Chicago need a network that isn't here.**
@@ -233,6 +240,7 @@ They were measured on other receivers, so only the classes compare, not the digi
 
 - **One night at one window.** The whip sat on one ledge, through one splitter. Bob may move TimeHat to a better ledge,
   with better power and Internet, and the counts here could move with it. A census after the move is the comparison.
+  *(2026-12-26: they moved, with the placement and the antenna state; the Addendum.)*
 - **The comb's effect on TV is not measured.** With the comb off, two channels appear that the comb-on rounds never
   counted, and other channels move both ways. That is what round-to-round variation near the detection threshold looks
   like, so it is not read as a comb effect.
@@ -240,10 +248,117 @@ They were measured on other receivers, so only the classes compare, not the digi
   missing from the tally.
 - **PSIP was not given a fair test.** The sample rate was below the demodulator's.
 - **The HD Radio constancy is two hours of one station, through a stamp path.** It is not a µs figure and not a
-  GPS-lock claim.
+  GPS-lock claim. *(2026-12-26: the µs figure is in the Addendum. The GPS lock is still inferred from the timing, since
+  the station's flag says otherwise.)*
 - **London has no census on this rig.** Its column is time codes only.
+
+## Addendum (2026-12-26): FoB99's second window and the night
+
+*Survey, 2026-12-26. TimeHat moved to a second window at 17:57Z on 2026-12-25 and stayed until a clean halt at 14:03:29Z
+on 2026-12-26: the same whip, cable and splitter, with a different power supply and a thicker cable from 18:19Z (GLOSSARY,
+FoB99). Read from the lead's copy of TimeHat's bbgld records, made at the halt.*
+
+### Three antenna states, and the hours excluded [M]
+
+| state | from | to | watermark comb |
+|---|---|---|---|
+| first ledge (the page above) | 2026-12-25 00:42Z | 07:26Z | 32 kHz and a driven 1 Hz, in 90-minute blocks |
+| second window, evening | 18:25Z (first census round) | 22:19Z | 32 kHz |
+| second window, night | 23:53:56Z | 2026-12-26 14:03Z | 32 kHz from 00:59:27Z, not driven before |
+
+- **Evening to night is a change of antenna state, not of the receivers.**
+  - At fixed gains, the census captures' ADC rms fell 5.7 to 6.7 dB at 98, 102 and 106 MHz, and 1.7 to 2.4 dB at 90 and
+    94 MHz, between 23:35:39Z and 23:53:56Z (Caleb's bracket, rechecked here).
+  - Stations moved both ways in the census's own level estimate, some up 6 to 13 dB and others down 7 to 14 dB. That is a
+    change of pattern, not a loss.
+  - Every receiver setting in the two bracketing sidecars matches (the lead).
+  - The interval holds Bob's handling of the box, a keyboard at about 23:38Z, and a power cycle at 23:53:33Z. Nothing was
+    seen to move, and the cause is not identified. A connector disturbed without a visible move is the lead's candidate [A].
+- **The HDMI cable to a monitor is not the cause.** Unplugged at 02:57Z, it moved the levels −3.7 to +2.4 dB in one step.
+  They then held to 0.9 dB, as they had for the 1.5 h before.
+- **The outages:**
+  - At 22:19:11Z the i226 lost its PCIe link and the Wi-Fi went with it. bbgld ended, so no census ran until a boot at
+    23:35:01Z.
+  - From 23:49:06Z to 00:59:27Z came more link losses and reboots, and the change to a 2.5 GT/s link at 00:57Z (H-NIC-8
+    and H-NIC-9 in [`../design/rev-a-requirements-hat.md`](../design/rev-a-requirements-hat.md)). There was no link loss
+    after 00:57Z.
+  - The census captures taken at the starts of those boots, 23:35:39Z and 23:53:56Z, ran with the comb not driven. They
+    are used below only for levels and for one comb-off count. No HD Radio mark is used from 22:19:11Z to 00:59:27Z.
+
+### HD Radio: WCMW-FM timed against the watermark [M]
+
+- **What is timed:**
+  - The HD arm's mark (`bbgad_hdradio`): the L1 frame edge, timed against the watermark recovered from the same capture.
+  - The captures are the cold-start series' on the second Mini, every 30 minutes.
+  - Each mark is put on GNSS through the F10N's PPS on SDP1 (the truth log), and read as its phase on the GPS-aligned L1
+    frame grid (65,536/44,100 s).
+  - The constant (path, cable and pin delays) is neither removed nor given. The figures below are stability only.
+- **Yield:**
+  - First ledge: 4 stock decodes (one frame each) inside the truth log.
+  - Night: 20 of 27 cold-start captures gave an accepted folded decode, of 4 or 8 frames. A fold is accepted only when the
+    decoder's block timings inside it scatter by less than 1.5 µs. Two were refused, at 4.0 and 5.4 µs, and five gave no
+    mark.
+  - No other station gave a mark at FoB99.
+- **Constancy:**
+  - **The night: 0.40 µs sd** over 19 marks. One more mark sat 2.8 µs off, about eight times the scatter's MAD, and is
+    excluded.
+  - **All 23 remaining marks:** 2026-12-25 09:02Z to 2026-12-26 13:32Z, 28.5 h, across both placements, the reboots, the
+    link-speed change and the antenna-state step. **Span 1.8 µs**; residual 0.41 µs sd about a straight line.
+  - **The line's slope**, the station's frame rate against GPS: **−0.003 ± 0.003 ppb** (1σ).
+  - **The two placements agree within 2σ:** the night's mean sits 0.3 ± 0.2 µs from the first ledge's (from the scatter).
+    That is a change of one station's delay at one site, which is published at full precision
+    ([`../reference/site-privacy-and-rounding.md`](../reference/site-privacy-and-rounding.md), "changes over time of any
+    delay").
+- **The decoder's own sd:**
+  - The stock decode's reported sd matches its scatter (χ²/dof 1.2, 4 marks).
+  - The folded decode's reported 1.65 µs is about 4× its scatter (χ²/dof 0.06, 19 marks, the outlier excluded).
+- **The station's flag says it is not locked to GPS.** SIS bit 65 read 0 on all four stock decodes (the folded decode
+  carries no SIS). The flag works in this arm, since FoB0's stations read both values. So the station holds like a
+  GPS-locked one while flagging that it is not [D].
+- **Against Chicago:** 4 of Chicago's 16 stations held within 1.5 µs over 8 h, on the X310. WCMW-FM held 1.8 µs over
+  28.5 h, through an Airspy Mini and the watermark. Its edge sits about 0.72 s off the GPS frame grid (given to 10 ms,
+  since it holds the path delay), within Chicago's range of 0.07 to 0.73 s.
+
+### The census in each state [M]
+
+| | first ledge, comb on (9 rounds) | first ledge, comb off (11 rounds) | second window, evening (7 FM rounds) | second window, night (26 FM rounds) |
+|---|---|---|---|---|
+| FM with RDS, by PI, over the state | 10 | 11 | **10** (10 in every round) | **8** (5 to 7 per round) |
+| HD Radio, decoded | 1, intermittently | 1, reliably | **1, reliably** | **1, intermittently** |
+| ATSC 1.0, over the state | 8 | 10 | **8** (6 to 7 per round) | **9** (7 to 9 per round) |
+| ATSC 3.0 | 0 | 0 | 0 | 0 |
+
+- **Counting** is the census arm's `--summary` on main, unchanged, run on each state's records. The night counts start at
+  the 00:55Z round, the first with the comb established.
+- **The comb's cost to HD Radio depends on the placement.** On the first ledge, with the comb on, WCMW-FM decoded only
+  intermittently. In the evening at the second window, also with the comb on, it decoded reliably, and in the night state
+  intermittently again. So the comb costs a station near its decode edge, and the placement moves the station across
+  that edge [D].
+- **The night state decoded RDS from two fewer stations than the evening.** One comb-off capture at 23:53:56Z, in the
+  night state, decoded RDS from 11.
+- **Three stations newly heard.** The 100-homes check was rerun privately with them added, and its verdict is unchanged:
+  about 9,900 housing units.
+  - **FM 105.1, WGFM:** RDS, and its PI decodes to its own call. First decoded at 23:53:56Z, when the night state began.
+  - **TV RF21, WFUP:** its ATSC 1.0 pilot was counted in both second-window states. Its field syncs were not heard in one
+    0.7 s look, which does not settle it.
+  - RF8 WGTQ and RF16 WTOM-TV, on the first ledge's list, were not counted at the second window.
+- **RF22, W22EL-D, is ATSC 1.0 on the air, although the FCC's facility record flags it ATSC 3.0** ("Nextgen TV" [Y]). A
+  0.7 s look found field syncs throughout, and no census capture found a bootstrap. What the flag records (an authorization, a
+  host arrangement or a plan) was not checked.
+
+### What changes above [D]
+
+- **Holdover from WCMW-FM is bounded far more tightly:** 0.4 µs sd, and a frame rate within 3 parts in 10¹² (1σ), over
+  28.5 h, against the 0.04 ms over 2 h that the stamp path gave. A BBG clock here that learned the station's offset while it had GNSS could keep
+  µs-class time from that one station while the offset holds. That is well short of gen-1's 20 ns RMS, and about six
+  orders of magnitude better than the RDS clock time here.
+- **The counts move with the placement and the antenna state, about as much as with the comb.** The comparison with
+  Chicago and London stands in class: many FM stations with poor time codes, few TV stations, no ATSC 3.0, and one HD
+  Radio station that holds its timing.
+- **Still not shown:** the station's offset over days, and its timing seen from a second BBG clock.
 
 ## Records
 
-- Census rows, the night's tclook output and the private contour check are in NOTES, not committed.
+- Census rows, the night's tclook output and the private contour check are in NOTES, not committed. The Addendum's HD
+  marks on GNSS, and the rerun of the contour check with the three newly heard stations, are there too.
 - Code: `tools/tclook.py` and `src/bbg/bbgad_census.py`, main 9e83279.
