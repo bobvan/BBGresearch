@@ -173,6 +173,10 @@ un-mis-settable; the DSA is strictly more capable and is one more piece of setta
 at boot, record per capture, and verify from the comb contrast. Whether the capability is worth the discipline turns
 on one unrun measurement: **if the pad-step test at a hot site shows the LPTVs are IMD-limited, a fixed quantity per
 site is all anyone needs and the jumper wins on simplicity; if it shows them noise-limited, per-tune attenuation is
-the only way to the positioning corollary's LPTVs, and only a DSA can do it.** That test is on Caleb's list behind
+the only way to ~~the positioning corollary's LPTVs~~ the LPTVs near the towers, and only a DSA can do it.** *(Corrected
+2026-12-26, Hardy, from Survey's HDOP correction: most LPTV transmit from the downtown buildings and carry little
+positioning geometry, so the case for reaching them rests on TIMING: each is one more SigClock, some of them
+GPS-disciplined (RF9 and RF10 measured within 0.1 ppb of GPS, so disciplined [D]; RF7 sits 634 ppb off and runs free; the 2026-08-31 page), not on positioning; whether any shares a
+reference with the full-power stations is untested (GLOSSARY, *Common-reference structure*). The question and the decision are unchanged.)* That test is on Caleb's list behind
 the FoB1 pad install. **Decision as of today stands — jumper pad — with the DSA explicitly not excluded on RF
 grounds**, and a DSA footprint with a hardware bypass would keep both options open at the cost of the control lines.
