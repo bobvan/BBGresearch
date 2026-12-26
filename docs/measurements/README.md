@@ -155,7 +155,7 @@ single site in the Chicago metropolitan area.
 
 | Date | Result | Status |
 |---|---|---|
-| 2026-09-01 | **Co-sited full-power transmitters give singular geometry.** All the horizontal dilution of precision comes from scattered low-power stations (HDOP 0.70 with all sites included). **The weak signals carry the positioning value.** | derived |
+| 2026-09-01 | **Co-sited full-power transmitters give singular geometry.** ~~All the horizontal dilution of precision comes from scattered low-power stations (HDOP 0.70 with all sites included). **The weak signals carry the positioning value.**~~ ⚠ **CORRECTED 2026-12-26 (Survey, from FCC transmitter sites):** the 0.70 was computed at LICENCE cities, and nearly every suburban-licensed low-power station transmits from the downtown buildings too. At FCC sites the heard TV set is near-singular (HDOP 180 to 334 at two public stand-ins; 47 to 90 for TimeHat's FoB0 indoor set), and Chicago's spread is in the suburban FM main sites (that set plus 7 FM stations: 1.65 to 3.10) | derived; **HDOP 0.70 RETRACTED** |
 | 2026-09-03 | **Weather-radio transmitters give better geometry than TV.** Four of them yield HDOP 1.07. | derived |
 
 ## Low frequency and AM

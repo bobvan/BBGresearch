@@ -177,7 +177,9 @@ transmitter at Mainflingen. **No skywave, so the diurnal problem that makes WWVB
 largely does not apply.**
 
 **Tokyo is the mirror of the Chicago finding** — a dominant single site gives singular geometry,
-exactly as Chicago's two downtown towers do, and Chicago's HDOP 0.70 came from scattered LPTV.
+exactly as Chicago's two downtown towers do~~, and Chicago's HDOP 0.70 came from scattered LPTV~~. *(Corrected
+2026-12-26, Survey: that 0.70 was computed at licence cities. At FCC transmitter sites Chicago's TV is near-singular
+too, so the mirror is closer than this page said, and Chicago's spread is in its suburban FM main sites; the `2026-08-31` page §5.)*
 
 And **DAB is Band III (174–240 MHz)**, so it penetrates buildings better than UHF — directly
 relevant to the indoor case and to the outdoor→indoor transfer role.

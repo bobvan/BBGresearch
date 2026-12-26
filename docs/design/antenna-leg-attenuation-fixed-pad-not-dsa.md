@@ -31,7 +31,9 @@ but "attenuate before the comb or after it."** A hot site was never going to see
   so the pad lowers the pilot and not the floor. At FoB1 that is ch9/13/26/28 at 10–11 dB over an 8 dB gate on a
   shared whip — the thing to check after the pad is stepped, and why the first value is 15 dB not 20 (Caleb).
 - *The positioning corollary, not the timing one.* A hot site is hot because of co-sited full-power towers; the pad
-  costs the scattered LPTVs that carry the HDOP value. Timing does not care — the co-sited strong stations carry
+  costs the weak stations ~~the scattered LPTVs that carry the HDOP value~~ (*corrected 2026-12-26, Survey: most
+  LPTV transmit from the downtown buildings and carry little HDOP; Chicago's spread is in the suburban FM main
+  sites, the `2026-08-31` page §5*). Timing does not care — the co-sited strong stations carry
   the timing value (GLOSSARY, *Co-sited*). §3 below shows the pad in fact *helps* the LPTVs near the towers.
 - *Noise figure, slightly, maybe (assumed).* Pad + tuner at high gain against no pad + tuner at low gain is close to
   a wash because the R820T's NF worsens as its LNA backs off. A 50 Ω load at two gains would settle it.
