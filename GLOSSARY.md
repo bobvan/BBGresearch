@@ -588,7 +588,10 @@ anything before 2026-09-22 is NewHat, and between 09-22 and 09-27 is MadHat.
 - **Local · network** (Bob, 2026-12-26) — the one distinction for where a clock's knowledge comes from, as in **bbgld**
   (the *local* daemon) and **bbgnd** (the *network* daemon): **local** is what this clock knows here (its own GNSS, its own
   arms, its own crystals, its local sig corrections); **network** is the sum of what is known across the metro (bbgnd's
-  products, its SigNetCorrs, the network ensemble). It replaces two words. **"Remote"**: the clock classes *remote GNSS* and
+  products, its SigNetCorrs, the network ensemble). ⚠ **They name where the KNOWLEDGE comes from, never where it is
+  combined** (Caleb): every clock combines for itself (*The clock decides*), so an ensemble of bbgnd's products is a
+  network ensemble even when this clock forms it, and "local ensemble" means only the clock's own arms on its local sig
+  corrections. It replaces two words. **"Remote"**: the clock classes *remote GNSS* and
   *remote holdover* are now **network GNSS** and **network holdover**, and the REMOTE mode retires (below). **"Paper
   clock"**: now **network ensemble**, since the old name is exact to a metrologist and ironic to everyone else. The code
   keeps `remote` (`bbgld_remote`, the REMOTE mode, `bbgad@remote`, the `remote_*` policy keys) until a rename
@@ -625,7 +628,8 @@ Survey's vocabulary, from `docs/carrier-viability-ledger.md`, which carries the 
   means only the clock quantity paired with frequency.** The modes follow ITU-T clock modes where they fit:
   - **STARTING** (was COLD);
   - **ACQUIRING** (was ACQUIRE);
-  - **LOCKED** (was STEADY), steering from its own GNSS;
+  - **LOCKED** (was STEADY): holding a fresh tie to UTC via GPS, from its own GNSS or the network ensemble (the latter
+    is REMOTE in today's code, until the executive rename); the SOURCE says which (*Local · network*, Caleb 2026-12-26);
   - **HOLDOVER**;
   - **RECOVERING** (was RECOVER);
   - **CALIBRATING** (was CALIBRATE), a deliberate free-run with GNSS measured and not applied.
