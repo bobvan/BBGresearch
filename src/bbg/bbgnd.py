@@ -123,17 +123,57 @@ def load_phases(cache):
         PHASE_HIST[clock] = [(float(t), ph) for t, ph in (ln.split() for ln in open(f) if ln.strip())]
 
 
+def _clock_key(table, clock):
+    """The key table uses for clock: exact, else the one key equal to it case-insensitively (a producer names itself "MadHat"
+    in a mark while its mounts may be spelt MADHAT-OBS), else clock."""
+    if clock in table: return clock
+    hits = [k for k in table if str(k).upper() == str(clock).upper()]
+    return hits[0] if len(hits) == 1 else clock
+
+
+def mode_at(clock, t):
+    """-> (mode, since): this clock's last heartbeat mode recorded at or before unix time t, and when it was recorded; or
+    (None, None) when its history does not reach back to t."""
+    last = (None, None)
+    for tt, ph in PHASE_HIST.get(_clock_key(PHASE_HIST, clock), []):
+        if tt <= t: last = (ph, tt)
+        else: break
+    return last
+
+
+def excluded(clock, t):
+    return any(t0 <= t < t1 for t0, t1 in EXCLUDE.get(_clock_key(EXCLUDE, clock), []))
+
+
 def gnss_good(clock, t):
     """May this clock's observation at time t help DEFINE a SigNetCorr?  Not inside an explicit exclusion; otherwise its last
-    heartbeat phase at or before t must be a GNSS-steered one.  Before any recorded history: assumed good (logged)."""
-    for t0, t1 in EXCLUDE.get(clock, []):
-        if t0 <= t < t1: return False
-    h = PHASE_HIST.get(clock, [])
-    last = None
-    for tt, ph in h:
-        if tt <= t: last = ph
-        else: break
+    heartbeat phase at or before t must be a GNSS-steered one.  Before any recorded history: assumed good (logged).
+    (The PN511 path.  The MARK path is stricter about an unknown mode: mark_producer_ok.)"""
+    if excluded(clock, t): return False
+    last, _ = mode_at(clock, t)
     return True if last is None else last in GOOD_PHASES
+
+
+def mark_producer_ok(producer, t_gps_ns):
+    """The mark desk's producer gate (Survey, 2026-12-29; the lead's request): may a MARK stamped t_gps_ns (the producer's
+    PHC, TAI since 1970, marks_now_ns) help define a SigClock?  -> (ok, why).  Only if the producer's heartbeat mode AT THE
+    MARK'S OWN TIME (never the time it is ingested or replayed) is one in which it steers its PHC from its own GNSS.
+    Refused: inside an explicit exclusion; a mode outside GOOD_PHASES (HOLDOVER, CALIBRATING, '?'); and NO recorded mode at
+    or before the mark, because "unknown" is what let MadHat's free-running marks through from 2026-12-23 17:03:54Z: the
+    desk had no gate at all, while gnss_good on the PN511 path dropped the same clock's observations by this history.
+    Bound, not fixed: the history records CHANGES, so a clock whose heartbeats stop while its marks keep arriving keeps its
+    last mode; and a mark taken in the seconds before bbgnd sees a heartbeat announce a change takes the old mode."""
+    t = t_gps_ns / 1e9 - TAI_MINUS_UTC
+    if excluded(producer, t):
+        return False, f"producer {producer!r} inside an explicit --exclude window at the mark's time"
+    mode, since = mode_at(producer, t)
+    when = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+    if mode is None:
+        return False, f"producer {producer!r} has no heartbeat mode recorded at or before the mark's time ({when}): unknown is refused"
+    if mode not in GOOD_PHASES:
+        return False, (f"producer {producer!r} in mode {mode} at the mark's time ({when}; that mode since "
+                       f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(since))}): its PHC was not steered from its own GNSS")
+    return True, None
 
 
 def watcher(caster, reader_pw, cache):
@@ -546,7 +586,8 @@ def main():
     ap.add_argument("--selftest", action="store_true", help="the mark path end to end through an in-process caster")
     ap.add_argument("--backfill-h", type=float, default=None,
                     help="one-off: replay the solve over the last N hours into the SigNetCorr history, then exit")
-    if "--selftest" in sys.argv: return _selftest_marks()
+    if "--selftest" in sys.argv:
+        _selftest_mark_gate(); return _selftest_marks()
     a = ap.parse_args()
     a.site = dict(x.split("=", 1) for x in a.site); ARGS[0] = a
     try:
@@ -575,7 +616,7 @@ def main():
 
 def start_marks(config, cache):
     """The mark desk, rebuilt from bbgnd's own cache (every <clock>-marks.jsonl) before any live frame is read."""
-    desk = MK.Desk(config, log_path=os.path.join(cache, "marks-events.jsonl"))
+    desk = MK.Desk(config, log_path=os.path.join(cache, "marks-events.jsonl"), producer_ok=mark_producer_ok)
     rows = []
     for path in sorted(glob.glob(os.path.join(cache, "*-marks.jsonl"))):
         clock = os.path.basename(path)[:-len("-marks.jsonl")]
@@ -584,6 +625,74 @@ def start_marks(config, cache):
     n = desk.replay(rows)
     note(f"marks: {len(desk.sc)} SigClocks configured, {n} cached observations replayed")
     return desk
+
+
+def _selftest_mark_gate():
+    """The producer gate THROUGH bbgnd's own restart path (start_marks: the phase logs and the marks cache read from disk, the
+    desk rebuilt by replay), against mark_producer_ok and the PHASE_HIST it reads.  The replay runs NOW, and the cases are built
+    so a gate that looked at the producer's mode NOW instead of at each mark's time fails both ways: MadHat is LOCKED now but
+    was in HOLDOVER for four hours of its cached marks (a now-gate takes them), and NewHat is in HOLDOVER now but was LOCKED
+    for nine hours of its marks (a now-gate refuses them).  TimeHat has no heartbeat history at all: refused, not assumed good.
+    CONTROL: the same cache with both producers LOCKED throughout refuses nothing."""
+    import tempfile, shutil, random
+    from fractions import Fraction
+    rnd = random.Random(20261229)
+    saved = dict(PHASE_HIST), dict(EXCLUDE), CACHE[0]
+    cache = tempfile.mkdtemp(prefix="bbgnd-gate-selftest-")
+    try:
+        TF = Fraction(65536 * 10 ** 9, 44100); H = 3600
+        cfg = {"HD-T": {"observable": 3, "freq_hz": 100_100_000, "period_ns": str(TF), "grid_phase_ns": str(MK.HD_GRID_NS),
+                        "ref": "MadHat", "chains_ok": ["airspy6"]}}
+        now_u = time.time(); now_m = marks_now_ns()
+        def mk(prod, h, n):                                     # a clean HD mark h hours before now, on the TAI-1970 scale
+            t = now_m - int(h * H * 10 ** 9); g = MK.HD_GRID_NS; lab = g + ((t - g) // TF) * TF
+            return {"producer": prod, "sigclock": "HD-T", "observable": 3, "freq_hz": 100_100_000, "t_gps_ns": t,
+                    "mark_gps_ns": int(lab + Fraction(17_250_123_456) + Fraction(rnd.gauss(0, 200))), "label_gps_ns": lab,
+                    "sd_ns": 200.0, "wms_verdict": "PASS", "wms_id": f"w{prod}{n}", "capture_id": f"{prod}-{n}", "chain": "airspy6",
+                    "receiver_serial": "SN", "band_delay_source": "assumed0", "core_version": "core-1", "site_const_version": 1,
+                    "systematic_sd_ns": {"band_delay": 400.0, "pre_injection": 5.0}, "lock_frac": 1.0, "frame_rate_ppb": 0.1,
+                    "frame_rate_sd_ppb": 0.5, "wm_rate_sd_ppb": 0.3}
+        hours = [10 - i / 3 for i in range(30)]                 # 30 marks, 20 min apart, from 10 h ago to 20 min ago
+        for prod in ("MadHat", "NewHat", "TimeHat"):
+            with open(os.path.join(cache, f"{prod}-marks.jsonl"), "w") as f:
+                for n, h in enumerate(hours): f.write(MK.obs_to_json(mk(prod, h, n)) + "\n")
+        def phases(hist):
+            for c in ("MadHat", "NewHat"):
+                with open(os.path.join(cache, f"{c}-phase.log"), "w") as f:
+                    for h, ph in hist[c]: f.write(f"{now_u - h * H:.1f} {ph}\n")
+            PHASE_HIST.clear(); EXCLUDE.clear(); load_phases(cache)
+        def run():
+            ev = os.path.join(cache, "marks-events.jsonl")
+            if os.path.exists(ev): os.remove(ev)                 # the one file this test made under its own mkdtemp
+            d = start_marks(cfg, cache)
+            return d, {p: [t for t, _, _ in d.sc["HD-T"].tracks[p].seg] if p in d.sc["HD-T"].tracks else [] for p in ("MadHat", "NewHat", "TimeHat")}
+        HO0, HO1, NH0 = 7.1, 3.1, 1.1                           # mode changes 6 min off the 20-min mark grid: no mark on a boundary
+        phases({"MadHat": [(11, "LOCKED"), (HO0, "HOLDOVER"), (HO1, "LOCKED")], "NewHat": [(11, "LOCKED"), (NH0, "HOLDOVER")]})
+        d, seg = run()
+        u = lambda t: now_u - (t / 1e9 - TAI_MINUS_UTC)          # a mark's age in seconds, on bbgnd's clock
+        n_mh_hold = sum(1 for h in hours if HO1 < h <= HO0); n_nh_hold = sum(1 for h in hours if h <= NH0)
+        assert seg["MadHat"] and all(not (HO1 * H < u(t) <= HO0 * H) for t in seg["MadHat"]), "MadHat's HOLDOVER-era marks were taken"
+        assert d.last_t[("HD-T", "MadHat")] == now_m - int(min(hours) * H * 10 ** 9), "MadHat's last LOCKED mark is its last accepted"
+        assert not seg["TimeHat"], "a producer with no heartbeat history was taken"
+        assert d.counts["refused"] == n_mh_hold + n_nh_hold + len(hours), (dict(d.counts), n_mh_hold, n_nh_hold)
+        nh_taken = [u(t) for t in seg["NewHat"]]
+        assert len(nh_taken) >= 1 and all(a > NH0 * H for a in nh_taken), "NewHat's LOCKED-era marks must pass though it is in HOLDOVER now"
+        acc = d.counts["first"] + d.counts["confirm"] + d.counts["step_candidate"] + d.counts["step_confirmed"] + d.counts["step_candidate_replaced"]
+        assert acc == 2 * len(hours) - n_mh_hold - n_nh_hold, (dict(d.counts), acc)
+        g = mark_producer_ok("MadHat", mk("MadHat", 5, 0)["t_gps_ns"]); assert not g[0] and "mode HOLDOVER" in g[1], g
+        g = mark_producer_ok("TimeHat", mk("TimeHat", 5, 0)["t_gps_ns"]); assert not g[0] and "no heartbeat mode" in g[1], g
+        g = mark_producer_ok("madhat", mk("MadHat", 2, 0)["t_gps_ns"]); assert g[0], g          # the key matches case-insensitively
+        # CONTROL: LOCKED throughout -> nothing of MadHat's or NewHat's refused; TimeHat still is
+        phases({"MadHat": [(11, "LOCKED")], "NewHat": [(11, "LOCKED")]})
+        d2, seg2 = run()
+        acc2 = sum(d2.counts[k] for k in ("first", "confirm", "step_candidate", "step_confirmed", "step_candidate_replaced"))
+        assert d2.counts["refused"] == len(hours) and acc2 == 2 * len(hours), (dict(d2.counts), acc2)
+    finally:
+        PHASE_HIST.clear(); PHASE_HIST.update(saved[0]); EXCLUDE.clear(); EXCLUDE.update(saved[1]); CACHE[0] = saved[2]
+        shutil.rmtree(cache)                                     # only the directory this test made (mkdtemp above)
+    print(f"mark gate selftest OK -- through start_marks' replay at NOW: MadHat's {n_mh_hold} HOLDOVER-era marks refused though it "
+          f"is LOCKED now, NewHat's LOCKED-era marks taken though it is in HOLDOVER now ({n_nh_hold} of its later ones refused), "
+          f"TimeHat with no heartbeat history refused ({len(hours)}); the same cache LOCKED throughout refuses only TimeHat", flush=True)
 
 
 def _selftest_marks():
@@ -608,6 +717,7 @@ def _selftest_marks():
                     "chains_ok": ["airspy6"]},
            "RF12-T": {"observable": 4, "freq_hz": 207_000_000, "period_ns": str(P12), "grid_phase_ns": str(G12),
                       "ref": "MadHat", "chains_ok": ["x310"]}}
+    for c in ("MadHat", "NewHat"): PHASE_HIST[c] = [(time.time() - 86400, "LOCKED")]   # both producers steered from GNSS (the gate)
     MARKS[0] = start_marks(cfg, cache)
     B = {"HD-T": 3 * 3600e9 + 17.25e9 + 123456.0, "RF12-T": 15.438e9 + 1234.0}
     PATH = {"MadHat": 0, "NewHat": 31_250}                       # a receive-path term at NewHat (synthetic)
