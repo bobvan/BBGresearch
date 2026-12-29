@@ -201,7 +201,7 @@ def b_modes(data, ref, train, omega0=None):
     """Per non-reference site and channel: the MODE of wrap(y_site - y_ref) over the training span (250 ns bins, refined by the
     median of the modal cluster).  Same-slot differences cancel the transmitter, so no model is needed for this."""
     out = {}
-    t0 = min(min(d) for d in data.values())
+    t0 = min(min(d) for d in data.values() if d)
     for site, d in data.items():
         if site == ref: continue
         chans = {c for s in d for c in d[s]}
