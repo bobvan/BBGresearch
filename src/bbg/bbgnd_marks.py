@@ -493,8 +493,11 @@ def _ev_json(ev):
 
 
 class Desk:
-    def __init__(self, cfg, log_path=None):
-        self.sc = load_config(cfg); self.log_path = log_path
+    def __init__(self, cfg, log_path=None, producer_ok=None):
+        """producer_ok(producer, t_gps_ns) -> (ok, why): the producer gate (2026-12-29), applied to every mark live AND on
+        replay, at the mark's own time.  bbgnd passes mark_producer_ok (the producer's heartbeat mode); None = no gate, which
+        only a test should want."""
+        self.sc = load_config(cfg); self.log_path = log_path; self.producer_ok = producer_ok
         self.seen = set(); self.last_t = {}; self.lock = threading.Lock()
         self.counts = collections.Counter(); self.last_event = {}; self.last_pub = {}
         self.shown_B = {}      # per SigClock: the bias the page shows, in whole 0.1 ms (sticky: see summary())
@@ -536,6 +539,8 @@ class Desk:
                 ev = dict(base, event="refused", why=f"producer {prod!r} on {mount_clock}'s upload mount")
             elif sc is None:
                 ev = dict(base, event="refused", why=named_why or f"SigClock {sig!r} not configured at bbgnd")
+            elif self.producer_ok is not None and o.get("t_gps_ns") is not None and not (g := self.producer_ok(prod, o["t_gps_ns"]))[0]:
+                ev = dict(base, event="refused", why=g[1], gate="producer_mode")
             elif o.get("t_gps_ns") is None or o["t_gps_ns"] <= self.last_t.get((sig, prod), -1):
                 ev = dict(base, event="refused", why="out of order (not after this producer's last accepted observation)")
             else:
@@ -1139,6 +1144,33 @@ def _selftest():
     print("offset path OK: on an obs-4 station configured off its lattice, a second producer carrying the SigClock publishes the "
           "REFERENCE's grid and integer state; offsets move with a promotion of either track; a never-labelled reference goes out "
           "label-free through a labelled producer; a consumer recovers E in every case", flush=True)
+    # --- THE PRODUCER GATE (Survey, 2026-12-29; the lead's request): from 2026-12-23 17:03:54Z MadHat ran in HOLDOVER on a
+    #     free-running PHC and the desk took every mark it sent (it had no gate), booking ~37 station "steps" and publishing
+    #     three SigClocks with neither STEP_PENDING nor UNLOCKED.  The gate is the producer's mode AT THE MARK'S OWN TIME,
+    #     applied live and on replay: HOLDOVER refused with the mode named, LOCKED passes, no recorded mode refused
+    gk = {"hd:facA": cfgd["hd:facA"]}
+    def gate(prod, t):
+        if prod != "MadHat": return False, f"producer {prod!r} has no heartbeat mode recorded at or before the mark's time"
+        k = (t - T0) // MIN5
+        return (False, "producer 'MadHat' in mode HOLDOVER at the mark's time") if 10 <= k < 20 else (True, None)
+    def gobs(prod, k): return dict(hd_obs(prod, 60 + k, 15e9), sigclock="hd:facA", observable=3, freq_hz=100_100_000)
+    rows = [("MadHat", dict(gobs("MadHat", k), t_gps_ns=T0 + k * MIN5)) for k in range(30)]
+    dg = Desk(gk, producer_ok=gate)
+    evs = [dg.ingest(o, mount_clock=m) for m, o in rows]
+    hold = [e for e in evs[10:20]]
+    assert all(e["event"] == "refused" and e["gate"] == "producer_mode" and "HOLDOVER" in e["why"] for e in hold), hold[0]
+    assert all(e["event"] in ("first", "confirm") for e in evs[:10] + evs[20:]), [e["event"] for e in evs]
+    assert all(not (T0 + 10 * MIN5 <= t < T0 + 20 * MIN5) for t, _, _ in dg.sc["hd:facA"].tracks["MadHat"].seg)
+    e = dg.ingest(dict(gobs("MadHat", 31), producer="NoHist", t_gps_ns=T0 + 31 * MIN5), mount_clock="NoHist")
+    assert e["event"] == "refused" and e["gate"] == "producer_mode" and "no heartbeat mode" in e["why"], e
+    # on REPLAY the same 10 are refused and nothing else (bbgnd's replay-by-mark-time is fired against the real gate in bbgnd.py)
+    dr = Desk(gk, producer_ok=gate); dr.replay(rows)
+    assert dr.counts["refused"] == 10 and dr.counts["confirm"] + dr.counts["first"] == 20, dict(dr.counts)
+    # CONTROL: the same rows with no gate are all taken, so the refusals are the gate's and not the data's
+    dn = Desk(gk); dn.replay(rows)
+    assert dn.counts["refused"] == 0 and dn.counts["confirm"] + dn.counts["first"] == 30, dict(dn.counts)
+    print("producer gate OK: marks from a producer in HOLDOVER refused with the mode named, LOCKED ones taken, a producer with no "
+          "recorded mode refused, the same on replay; the same rows with no gate are all taken", flush=True)
     print("selftest OK -- steady B published with epoch = last confirmation and an offset learned for the second producer; "
           "an outlier sets STEP_PENDING and clears without a step; a 14,557-frame LABEL step and +19 us / +38.0 ms EDGE steps "
           "are confirmed and classified; RF12 noise under its floor is not a step; "
