@@ -15,6 +15,19 @@ docs/measurements/2026-10-06-signetcorr-recovers-madhat-free-run.md).  The remot
        It locates this clock relative to the reference, so it is NEVER published.  --b-seed may preload it (a test-only
        shortcut: bbgnd's private per-clock channel for b is not built).
 
+SELF-DERIVED IS REFUSED (Survey, 2026-12-29; the lead's request).  A SigNetCorr from ONE clock that is THIS clock was built
+from this clock's own PN511 alone: comparing it with the same PN511 adds nothing, yet it reads as an independent remote-GNSS
+arm.  While LOCKED it agrees by construction (and would vote "no move" against a real phase move, the 11-01 failure); in this
+clock's own holdover it is its own past mislabelled as remote GNSS.  The rule: n_clocks == 1 AND this clock had a GNSS-good
+session observing that channel within bbgnd's recent span (RECENT_S) -> refused, health not-ok, nothing learned from it.
+NOT the reference-site test it was first written as: bbgnd keeps the reference while it has ANY data in its 12 h window but
+counts only RECENT contributors, so in the reference's own holdover a one-clock correction naming the reference site came
+from the OTHER clock (2026-11-02/03, 14.3 h, NewHat's long holdover: genuine remote GNSS that the site test would refuse);
+and the same circularity hits a NON-reference clock whose correction is its own alone (MadHat-only runs).  Bound: this
+clock's "recent" is its own mode history, which is bbgnd's source too (heartbeat mode); if its observations never reached
+bbgnd (exchange down) a genuine one-clock correction is refused while it was recently GNSS-good; and an arm started with no
+history takes one-clock corrections until it records its first GNSS-good session (state persists across restarts).
+
 OBSERVE-ONLY BY CONSTRUCTION: bbgld steers from EXTINT in STEADY and holds its integral in HOLDOVER; KF arms do not move the
 PHC.  The arm declares a bias, which the KF warms while EXTINT is up (bbgkf: a SoOP arm's bias is observable only then).
 
@@ -26,7 +39,11 @@ HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import rtcm1313 as R
 from csvtail import tail_rows
 
-VERSION = "2026-11-06-tailseed"
+VERSION = "2026-12-29-selfref"
+# SELF-DERIVED (2026-12-29): bbgnd's n_clocks counts the clocks with observations of that channel in its last 16 slots
+# (bbgnd.solve: sl >= keep[-1] - 15, 240 s slots), so a ONE-clock SigNetCorr is self-derived exactly when THIS clock's own
+# GNSS-good observations of that channel fall inside that span.  One slot of margin.
+RECENT_S = 17 * 240.0
 H = 15625.0
 GPS_EPOCH_UNIX, GPS_UTC = 315964800, 18
 GOOD = ("LOCKED", "ACQUIRING", "STEADY", "ACQUIRE")   # executive modes steering from GNSS (old names: bbgld before 06m)
@@ -95,10 +112,20 @@ class Arm:
         try: self.st = json.load(open(state_path))
         except (OSError, ValueError): self.st = {}
         self.st.setdefault("bhist", {}); self.st.setdefault("b", {}); self.st.setdefault("b_src", {})
+        self.st.setdefault("self_good", {})       # sigclock -> t_session_start of this clock's last GNSS-good session observing it
         for k, v in (b_seed or {}).items():
             if k not in self.st["b"]:
                 self.st["b"][k] = float(v); self.st["b_src"][k] = "seed"
         self.eps_hist = collections.deque(maxlen=15)
+
+    def self_derived(self, d, sid, t_session):
+        """-> why this SigNetCorr is built from this clock alone, or None.  Only a ONE-clock correction can be, and it is when
+        this clock's own GNSS-good observations of the channel are inside bbgnd's recent span (so they are the one)."""
+        if int(d.get("n_clocks") or 0) != 1: return None
+        last = self.st["self_good"].get(sid)
+        if last is None or t_session - last > RECENT_S: return None
+        return (f"self-derived: from 1 clock while this clock's own GNSS-good {sid} observations are within bbgnd's recent span "
+                f"(last {t_session - last:.0f} s ago, span {RECENT_S:.0f} s), so the one clock is this one")
 
     def save(self):
         tmp = self.path + ".tmp"; json.dump(self.st, open(tmp, "w")); os.replace(tmp, self.path)
@@ -124,13 +151,20 @@ class Arm:
         kf_now = (gstate or {}).get("clock", {}).get("phase_ns"); kf_f = (gstate or {}).get("clock", {}).get("freq_ppb") or 0.0
         t_state = (gstate or {}).get("t") or now
         execp = _mode.get("name")
+        mode_good = bool(gstate) and execp in GOOD          # bbgnd's test for counting a clock's observations: MODE alone
         cand = []
         for r in rows:
             ch = int(r["channel"]); sid = f"ATSC{ch}-PN511"
+            t_s = float(r["t_session_start"])
+            if mode_good: self.st["self_good"][sid] = max(t_s, self.st["self_good"].get(sid, t_s))
             with LOCK: d = LATEST.get(sid)
             if d is None or now - d["rx"] > 300:
                 out.append(("health", {"key": f"{ARM_PREFIX}:{sid}", "ok": False, "max_age_s": 900,
                                        "summary": f"{sid}: no fresh SigNetCorr from /SIGNET"})); continue
+            selfd = self.self_derived(d, sid, t_s)
+            if selfd:
+                out.append(("health", {"key": f"{ARM_PREFIX}:{sid}", "ok": False, "max_age_s": 900,
+                                       "summary": f"{sid}: SigNetCorr refused -- {selfd}"})); continue
             t_obs = float(r["t_session_start"]) + float(r["sU"]) / 2.048e6
             # the KF's phase AT THE OBSERVATION, not at processing time (2026-10-06, measured: MadHat free-running at ~260 ns/s
             # put a 20-30 s processing lag at 5-8 us -- half a cell).  ns/s == ppb.
@@ -263,7 +297,7 @@ def _selftest():
     b_true = {19: 5703.0, 24: -3015.0, 33: 5608.0}; th0 = {19: 1845.1, 24: 12973.0, 33: 8324.2}; om = {19: 92.58, 24: 78.96, 33: 22.79}
     for ch in b_true:
         LATEST[f"ATSC{ch}-PN511"] = {"kind": "SigNetCorr", "sigclock": f"ATSC{ch}-PN511", "epoch_gps_ns": gps_ns, "theta_ns": th0[ch],
-                                     "omega_ns_s": om[ch], "sd_theta_ns": 150.0, "sd_omega_ns_s": 0.12, "n_clocks": 1, "ref": "FoB1",
+                                     "omega_ns_s": om[ch], "sd_theta_ns": 150.0, "sd_omega_ns_s": 0.12, "n_clocks": 2, "ref": "FoB1",
                                      "rx": now}
 
     def rows_for(c_true, t, slot):
@@ -304,6 +338,35 @@ def _selftest():
                                 "clock": {"phase_ns": truth, "freq_ppb": 0.0}}, now=now + 200)
     obs2 = [it["arm"] for k, p in msgs if k == "obsset" for it in p["items"]]
     assert obs2 == [f"{ARM_PREFIX}:ATSC19-PN511"], obs2
+    # SELF-DERIVED (2026-12-29).  The arm above has been GNSS-good with these one-clock corrections (n_clocks 1) and took them
+    # while learning b; a FRESH arm seeded with b shows each case on its own:
+    #   (1) LOCKED, n_clocks 1 -> refused (it is the one clock), health says why, no observation, nothing learned
+    #   (2) the same clock 30 min into HOLDOVER, n_clocks 1 -> still refused (its good observations are still in bbgnd's span)
+    #   (3) 2 h into HOLDOVER, n_clocks 1 -> TAKEN: the one clock is the other one (NewHat's 11-02/03 case, genuine remote GNSS)
+    #   (4) LOCKED, n_clocks 2 -> taken (CONTROL)
+    #   (5) a clock never GNSS-good on that channel (MadHat in a long holdover), n_clocks 1 -> taken
+    def at(a_, nc, t_, mode):
+        for ch in b_true: LATEST[f"ATSC{ch}-PN511"].update(n_clocks=nc, rx=t_)      # fresh, so only the self rule can refuse
+        m_, _ = a_.session(rows_for(-12.0, t_, 7300 + int(t_) % 1000), {"t": t_, "mode": {"name": mode}, "loop": {"extint_age_s": 0.5},
+                                                                       "clock": {"phase_ns": 12.0, "freq_ppb": 0.0}}, now=t_)
+        return m_, [it for k, p in m_ if k == "obsset" for it in p["items"]]
+    seed = {f"ATSC{c}-PN511": b_true[c] for c in b_true}
+    me = Arm(os.path.join(tmp, "me.json"), b_seed=seed)
+    T1 = now + 400
+    m1, o1 = at(me, 1, T1, "LOCKED")
+    hl = [p for k, p in m1 if k == "health"]
+    assert not o1 and len(hl) == 3 and all(not p["ok"] and "self-derived" in p["summary"] for p in hl), hl
+    assert not me.st["bhist"], "nothing may be learned from a self-derived correction"
+    m2, o2 = at(me, 1, T1 + 1800, "HOLDOVER"); assert not o2, ("30 min into holdover its own observations are still the one", m2)
+    m3, o3 = at(me, 1, T1 + 7200, "HOLDOVER"); assert len(o3) == 3, ("2 h into holdover the one clock is the OTHER", m3)
+    m4, o4 = at(me, 2, T1 + 7300, "LOCKED"); assert len(o4) == 3, ("a two-clock correction is taken", m4)
+    away = Arm(os.path.join(tmp, "away.json"), b_seed=seed)
+    m5, o5 = at(away, 1, T1 + 7400, "HOLDOVER"); assert len(o5) == 3, ("never good here: the one clock is another", m5)
+    assert json.load(open(os.path.join(tmp, "me.json")))["self_good"], "the self history must persist across a restart"
+    for ch in b_true: LATEST[f"ATSC{ch}-PN511"]["n_clocks"] = 2
+    print("self-derived OK -- a one-clock correction refused while this clock's own GNSS-good observations are in bbgnd's recent "
+          "span (LOCKED, and 30 min into holdover; health says why, nothing learned), taken 2 h into holdover (the one clock is the "
+          "other), taken from two clocks, taken by a clock never good on the channel; the history persists", flush=True)
     print(f"selftest OK -- b learned to <1 ns while GNSS-good; in a 1.65 ms free-run the arm returns the EXTINT-convention phase "
           f"to <1 ns with the cell integer taken from the KF and each observation timestamped at t_obs ({len(zs)} SigClocks); no learning outside GNSS-good; a 6 us echo on one "
           f"SigClock is dropped with three SigClocks and with two (the KF breaks the tie)")
