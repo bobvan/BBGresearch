@@ -201,7 +201,7 @@ def b_modes(data, ref, train, omega0=None):
     """Per non-reference site and channel: the MODE of wrap(y_site - y_ref) over the training span (250 ns bins, refined by the
     median of the modal cluster).  Same-slot differences cancel the transmitter, so no model is needed for this."""
     out = {}
-    t0 = min(min(d) for d in data.values())
+    t0 = min(min(d) for d in data.values() if d)
     for site, d in data.items():
         if site == ref: continue
         chans = {c for s in d for c in d[s]}
@@ -287,8 +287,21 @@ def _selftest_one_session_per_slot():
         assert out[s][19] == 111 and out[s][24] == 222, out
 
 
+def _selftest_empty_clock():
+    """A clock whose observations were ALL dropped (MadHat in HOLDOVER, 2026-12-23: its GNSS-good observations aged out of the
+    window and every PN511 solve died in b_modes with min() of an empty set, 2026-12-24 04:56Z to 12-29).  b_modes must skip it:
+    the reference alone gives no biases; with a third clock present, that clock's bias is still found."""
+    s0 = 7464000
+    ref = {s0 + k: {19: 1000.0 + 3 * k} for k in range(20)}
+    other = {s0 + k: {19: 1000.0 + 3 * k + 2500.0} for k in range(20)}
+    assert b_modes({"NewHat": ref, "MadHat": {}}, "NewHat", 40) == {}
+    out = b_modes({"NewHat": ref, "MadHat": {}, "Third": other}, "NewHat", 40)
+    assert list(out) == [("Third", 19)] and abs(out[("Third", 19)] - 2500.0) < 130, out
+
+
 def _selftest():
     _selftest_one_session_per_slot()
+    _selftest_empty_clock()
     rng = np.random.default_rng(11)
     om = {19: 92.46, 24: 78.93, 33: 22.85}; b0 = {19: 5929.0, 24: 7485.0, 33: 5641.0}
     N = 140; th = {c: rng.uniform(0, H) for c in om}; data = {"FoB0": {}, "FoB1": {}}
