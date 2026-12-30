@@ -84,7 +84,7 @@ from σ_x (seconds) without the surrounding sentence. **Write `20.2σ`, `ADEV`, 
   watermark** injected into the antenna path and recovered from the same samples as the signal. The time reference
   travels IN the signal, so the receiver needs no reference input, no sample counter and no FPGA, and whatever delay the
   receiver adds after the injection point is common to the signal and the watermark. Use this term in both papers. The
-  calibration paper's title says "comb-and-pulse injection": say once that this is watermark timestamping, then use the
+  calibration paper's title says "comb-and-PPS injection" (corrected 2026-12-29, Caleb: the title has said PPS since 11-30): say once that this is watermark timestamping, then use the
   one term. ⚠ **"Comb-timestamping" is RETIRED** (12 uses in the paper drafts on 2026-11-17); it predates the watermark
   decision and names one component. ⚠ **Say "MEASURED by watermark timestamping" (or "measured against the watermark"),
   never "corrected by the watermark"** (Bob, 2026-11-19): the watermark is the measurement's REFERENCE, the scale and the
