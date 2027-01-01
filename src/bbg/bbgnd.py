@@ -90,6 +90,7 @@ def puller(caster, mount):
                     if not hb: continue
                     lat = t_rx - (hb["gps_ns"] / 1e9 + GPS_EPOCH_UNIX - GPS_UTC)
                     record_phase(mount, t_rx, hb.get("mode", hb.get("phase")))
+                    record_beat(mount, hb["gps_ns"] / 1e9 + GPS_EPOCH_UNIX - GPS_UTC)
                     with LOCK:
                         STATE["clocks"][mount] = {"name": hb["reporter"] or mount, "mount": mount, "last_rx": t_rx, "latency_ms": lat * 1e3,
                                                   "mode": hb.get("mode", hb.get("phase")), "phase": hb.get("mode", hb.get("phase")), "code": hb["code"], "extint_age_s": hb.get("extint_age_s"),
@@ -123,6 +124,50 @@ def load_phases(cache):
         PHASE_HIST[clock] = [(float(t), ph) for t, ph in (ln.split() for ln in open(f) if ln.strip())]
 
 
+HB_ROW_S = 600.0     # persist a coverage row when this much has passed since the last one (144 rows/day/clock alive)
+HB_STALE_S = 900.0   # an observation needs a heartbeat within this of ITS OWN time; > HB_ROW_S so an alive era is covered
+HB_COV = {}          # clock -> sorted [t] of persisted heartbeat-coverage rows; <clock>-hb.log in the cache
+HB_LAST = {}         # clock -> the exact last beat seen (memory only; covers the tail since the last persisted row)
+
+
+def record_beat(clock, t_hb):
+    """Heartbeat COVERAGE (Survey, 2027-01-01; the staleness gate): the phase log records mode CHANGES only, so it cannot
+    say whether heartbeats were still ARRIVING -- a clock that fell silent while LOCKED kept gating as LOCKED forever.
+    t_hb is the heartbeat's OWN time (its gps_ns, not receive time), so beats replayed from the caster ring land where
+    they belong."""
+    if HB_LAST.get(clock) is None or t_hb > HB_LAST[clock]: HB_LAST[clock] = t_hb
+    rows = HB_COV.setdefault(clock, [])
+    if rows and t_hb < rows[-1] + HB_ROW_S: return
+    rows.append(t_hb)
+    if CACHE[0]:
+        with open(os.path.join(CACHE[0], f"{clock}-hb.log"), "a") as f: f.write(f"{t_hb:.1f}\n")
+
+
+def load_hb(cache):
+    for f in glob.glob(os.path.join(cache, "*-hb.log")):
+        clock = os.path.basename(f)[:-len("-hb.log")]
+        HB_COV[clock] = sorted(float(ln) for ln in open(f) if ln.strip())
+
+
+def hb_covered(clock, t):
+    """Were this clock's heartbeats ARRIVING around unix time t?  -> True / False / None.
+    None = legacy: this clock has no coverage record at all, or t predates its record (the feature deployed 2027-01;
+    refusing everything before its first row would invalidate every replayed mark from before the deploy).
+    The distance is measured from t, NEVER from now: a replayed mark from a covered era must pass though the clock is
+    silent today, and a mark from a silent era must fail though beats are flowing today."""
+    key = _clock_key(HB_COV, clock)
+    beats = HB_COV.get(key, [])
+    last = HB_LAST.get(_clock_key(HB_LAST, clock))
+    first = beats[0] if beats else last
+    if first is None or t < first - HB_STALE_S:
+        return None
+    import bisect
+    i = bisect.bisect_left(beats, t)
+    near = min((abs(beats[j] - t) for j in (i - 1, i) if 0 <= j < len(beats)), default=float("inf"))
+    if last is not None: near = min(near, abs(last - t))
+    return near <= HB_STALE_S
+
+
 def _clock_key(table, clock):
     """The key table uses for clock: exact, else the one key equal to it case-insensitively (a producer names itself "MadHat"
     in a mark while its mounts may be spelt MADHAT-OBS), else clock."""
@@ -150,6 +195,7 @@ def gnss_good(clock, t):
     heartbeat phase at or before t must be a GNSS-steered one.  Before any recorded history: assumed good (logged).
     (The PN511 path.  The MARK path is stricter about an unknown mode: mark_producer_ok.)"""
     if excluded(clock, t): return False
+    if hb_covered(clock, t) is False: return False     # heartbeats silent around t: the recorded mode cannot be current
     last, _ = mode_at(clock, t)
     return True if last is None else last in GOOD_PHASES
 
@@ -161,8 +207,9 @@ def mark_producer_ok(producer, t_gps_ns):
     Refused: inside an explicit exclusion; a mode outside GOOD_PHASES (HOLDOVER, CALIBRATING, '?'); and NO recorded mode at
     or before the mark, because "unknown" is what let MadHat's free-running marks through from 2026-12-23 17:03:54Z: the
     desk had no gate at all, while gnss_good on the PN511 path dropped the same clock's observations by this history.
-    Bound, not fixed: the history records CHANGES, so a clock whose heartbeats stop while its marks keep arriving keeps its
-    last mode; and a mark taken in the seconds before bbgnd sees a heartbeat announce a change takes the old mode."""
+    Bound, partly closed 2027-01-01 (hb_covered): a clock whose heartbeats STOP while its marks keep arriving kept its last
+    mode forever; now a mark with no heartbeat within HB_STALE_S of its own time is refused, except before the coverage
+    record began (legacy None).  Still open: a mark taken in the seconds before bbgnd sees a change announce takes the old mode."""
     t = t_gps_ns / 1e9 - TAI_MINUS_UTC
     if excluded(producer, t):
         return False, f"producer {producer!r} inside an explicit --exclude window at the mark's time"
@@ -173,6 +220,9 @@ def mark_producer_ok(producer, t_gps_ns):
     if mode not in GOOD_PHASES:
         return False, (f"producer {producer!r} in mode {mode} at the mark's time ({when}; that mode since "
                        f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(since))}): its PHC was not steered from its own GNSS")
+    if hb_covered(producer, t) is False:
+        return False, (f"producer {producer!r} heartbeats are SILENT around the mark's time ({when}): no beat within "
+                       f"{HB_STALE_S:.0f} s of it, so mode {mode} (a change record) cannot be taken as current")
     return True, None
 
 
@@ -587,7 +637,7 @@ def main():
     ap.add_argument("--backfill-h", type=float, default=None,
                     help="one-off: replay the solve over the last N hours into the SigNetCorr history, then exit")
     if "--selftest" in sys.argv:
-        _selftest_mark_gate(); return _selftest_marks()
+        _selftest_hb_staleness(); _selftest_mark_gate(); return _selftest_marks()
     a = ap.parse_args()
     a.site = dict(x.split("=", 1) for x in a.site); ARGS[0] = a
     try:
@@ -595,7 +645,7 @@ def main():
     except Exception:
         pass
     print(f"bbgnd {VERSION} ({STATE['code']}) on :{a.port}; caster {a.caster}; observations from <clock>-OBS mounts; ref {a.ref}", flush=True)
-    cache = os.path.expanduser(a.cache); os.makedirs(cache, exist_ok=True); CACHE[0] = cache; load_phases(cache)
+    cache = os.path.expanduser(a.cache); os.makedirs(cache, exist_ok=True); CACHE[0] = cache; load_phases(cache); load_hb(cache)
     from datetime import datetime
     iso = lambda v: datetime.fromisoformat(v.replace("Z", "+00:00")).timestamp()
     for x in a.exclude:
@@ -625,6 +675,62 @@ def start_marks(config, cache):
     n = desk.replay(rows)
     note(f"marks: {len(desk.sc)} SigClocks configured, {n} cached observations replayed")
     return desk
+
+
+def _selftest_hb_staleness():
+    """The heartbeat-staleness gate, both directions and its legacy edge, built so a gate that measured silence from NOW
+    instead of from each observation's own time fails two ways: MadHat has CURRENT beats but a 4 h silent era in its past
+    (a now-gate takes the silent-era mark), and OldBoy has been silent for 3 h but was covered earlier (a now-gate
+    refuses its covered-era mark).  Also: before the coverage record began -> legacy (mode alone); persistence through
+    load_hb with the in-memory tail cleared; gnss_good mirrors the refusal."""
+    import tempfile, shutil
+    H = 3600.0
+    saved = dict(PHASE_HIST), dict(HB_COV), dict(HB_LAST), CACHE[0]
+    cache = tempfile.mkdtemp(prefix="bbgnd-hb-selftest-")
+    try:
+        PHASE_HIST.clear(); HB_COV.clear(); HB_LAST.clear(); CACHE[0] = cache
+        now = time.time()
+        for c in ("MadHat", "OldBoy"):
+            with open(os.path.join(cache, f"{c}-phase.log"), "w") as f: f.write(f"{now - 13 * H:.1f} LOCKED\n")
+        load_phases(cache)
+        for t in [now - h for h in frange(11 * H, 6 * H, 600)] + [now - h for h in frange(2 * H, 1200, 600)]:
+            record_beat("MadHat", t)
+        for t in [now - h for h in frange(11 * H, 3 * H, 600)]:
+            record_beat("OldBoy", t)
+        ns = lambda age_h: int((now - age_h * H + TAI_MINUS_UTC) * 1e9)
+        def case(prod, age_h, want, tag):
+            ok, why = mark_producer_ok(prod, ns(age_h))
+            assert ok == want, (tag, prod, age_h, ok, why)
+            return why
+        case("MadHat", 12.03, True, "before the record began: legacy, mode alone")
+        case("MadHat", 8.02, True, "covered era")
+        why = case("MadHat", 3.97, False, "silent era: refused though beats flow NOW")
+        assert "SILENT" in why, why
+        case("MadHat", 0.98, True, "covered again")
+        case("madhat", 8.02, True, "key matches case-insensitively")
+        why = case("OldBoy", 0.98, False, "OldBoy silent for 2 h by then: refused")
+        assert "SILENT" in why, why
+        case("OldBoy", 3.97, True, "OldBoy covered era accepted though it is silent NOW")
+        assert gnss_good("MadHat", now - 8.02 * H) and not gnss_good("MadHat", now - 3.97 * H), "gnss_good must mirror"
+        assert hb_covered("NeverSeen", now) is None, "no record at all is legacy None"
+        HB_COV.clear(); HB_LAST.clear(); load_hb(cache)          # a restart: only the durable rows
+        case("MadHat", 8.02, True, "covered era after reload")
+        case("MadHat", 3.97, False, "silent era after reload")
+        case("OldBoy", 5.02, True, "OldBoy covered era after reload")
+    finally:
+        PHASE_HIST.clear(); PHASE_HIST.update(saved[0]); HB_COV.clear(); HB_COV.update(saved[1])
+        HB_LAST.clear(); HB_LAST.update(saved[2]); CACHE[0] = saved[3]
+        shutil.rmtree(cache)
+    print("hb staleness selftest OK -- a mark from a clock's 4 h silent era is refused though its beats flow now; a mark from "
+          "a now-silent clock's covered era is taken; before the coverage record began, mode alone decides (legacy); the "
+          "verdicts survive a reload from the durable rows; gnss_good mirrors", flush=True)
+
+
+def frange(a, b, step):
+    """a down to b exclusive, by -step (ages in seconds)."""
+    out = []; x = a
+    while x > b: out.append(x); x -= step
+    return out
 
 
 def _selftest_mark_gate():
