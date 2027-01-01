@@ -96,6 +96,9 @@ with radio(args.holder, "combprove: comb+PPS proof from the RF", device="comb"),
         # scoring far below (measured 11-13 dB), while a lone carrier scores EVERY rival alike (the 1 Hz
         # off-arm: 32k +8.3 vs 50k/100k +11.7, flat). combverify.verify's own rule, "declared beats ALL
         # rivals by 6 dB", can never pass on a real comb and is not used here.
+        # 2027-01-01: combverify's own rule is corrected to the same idea (unrelated rivals beaten by 6 dB, no
+        # divisor more than 1.5 dB over declared). This tool keeps the rule below, which is the one its records
+        # were made with; the two differ only in how the related grids are bounded.
         def _related(c):
             a, b = sorted((c, args.comb)); return abs(b / a - round(b / a)) < 1e-9
         nd = [sc for c, sc in rows if np.isfinite(sc) and not _related(c)]

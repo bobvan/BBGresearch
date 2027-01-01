@@ -26,7 +26,31 @@ the eight strongest carriers it fell to **+1.6 to +2.6 dB**.  The signal was the
 a few other carriers, each landing in one phase bin of every candidate fold.  An armed pin is
 not a comb in the RF path, and a fold peak is not a comb either.
 
+VERDICT RULE, CORRECTED 2027-01-01 (Caleb; found by Survey on LonSky, 55.020 MHz, where a healthy
+comb read 8 k +32.26, 16 k +32.23, 32 k +32.24 and the tool said NOT confirmed).  The rule was
+"the declared spacing beats EVERY rival by 6 dB".  Since the fixed phase-bin count went in (the
+same commit that wrote that rule) it could NOT PASS ON ANY REAL COMB, at any tune: on a grid that
+DIVIDES the declared spacing the comb's lines fall in one phase of every 2nd or 4th period, so the
+peak halves or quarters, and each of the fixed NB phase bins sums half or a quarter as many FFT
+bins, so the median falls by the same factor.  Peak over median is identical BY CONSTRUCTION.
+"A submultiple scores partially" (above) was true of the statistic before the fixed count and is
+false of this one.  tools/combprove.py found the tie on 2026-10-04 and carried its own rule; this
+file kept the dead one for three months -- a safeguard that could never fire in the PASS direction.
+
+What the statistic does separate, and the rule now used (see `verdict`):
+  * a rival that neither divides the declared spacing nor is a multiple of it spreads the comb's
+    lines over many phases and scores far below (25 phases for 12.5/25/50/100 k against 32 k:
+    14 dB in the limit, 11-13 dB measured).  REQUIRED: declared beats every such rival by `margin`.
+    A lone carrier, or no comb, scores every grid alike and fails here.
+  * a comb FINER than declared (truth 16 k or 8 k, declared 32 k) scores about 3 dB higher per
+    octave on its own grid than on the declared one.  REQUIRED: no divisor beats the declared
+    spacing by more than DIV_TOL.
+  * NOT separable here: a comb whose spacing is an integer MULTIPLE of the declared one (the
+    odd-only 64 kHz grid a 32 kHz square wave gives at HF scores like the 32 kHz comb).  So the
+    verdict reads "the declared spacing or an integer multiple of it".
+
 Usage:  combverify.py <file.npy> [--rate 2.4e6] [--declared 32000]
+        combverify.py --selftest
 """
 import sys, argparse, numpy as np
 
@@ -84,16 +108,84 @@ def verify(x, rate, declared, margin=6.0):
     rows = [(c, score(Pw, rate, n, c)) for c in sorted(set(CANDIDATES) | {declared})]
     best = max((r for r in rows if np.isfinite(r[1])), key=lambda r: r[1])
     dec = dict(rows)[declared]
-    others = [s for c, s in rows if c != declared and np.isfinite(s)]
-    ok = (best[0] == declared) and (dec - max(others) >= margin if others else True)
+    ok, _why = verdict(rows, declared, margin)
     return rows, best, dec, ok
+
+
+DIV_TOL = 1.5      # dB a divisor grid may score above the declared one (a comb one octave finer gives ~2.9)
+
+
+def _ratio_is_whole(a, b):
+    lo, hi = sorted((a, b)); return abs(hi / lo - round(hi / lo)) < 1e-9
+
+
+def verdict(rows, declared, margin=6.0):
+    """(ok, why) from the fold table.  See VERDICT RULE in the module docstring."""
+    fin = {c: s for c, s in rows if np.isfinite(s)}
+    if declared not in fin:
+        return False, "the declared spacing could not be scored"
+    dec = fin[declared]
+    unrelated = {c: s for c, s in fin.items() if c != declared and not _ratio_is_whole(c, declared)}
+    divisors = {c: s for c, s in fin.items() if c < declared and _ratio_is_whole(c, declared)}
+    if not unrelated:
+        return False, "no unrelated rival grid to score against"
+    c, s = max(unrelated.items(), key=lambda kv: kv[1])
+    if dec - s < margin:
+        return False, f"declared is only {dec - s:+.2f} dB over the unrelated rival {c/1e3:g} k (need {margin:g}): a carrier, or no comb"
+    if divisors:
+        c, s = max(divisors.items(), key=lambda kv: kv[1])
+        if s - dec > DIV_TOL:
+            return False, f"the divisor grid {c/1e3:g} k scores {s - dec:+.2f} dB over declared (limit {DIV_TOL:g}): the comb is finer than declared"
+    return True, "declared spacing or an integer multiple of it"
+
+
+def selftest():
+    """Every branch of `verdict` on a case built for it, and the two that must PASS must pass."""
+    rng = np.random.default_rng(1); fs = 2.4e6; n = 75 * (1 << 16); t = np.arange(n) / fs
+
+    def cap(lines):
+        x = (rng.standard_normal(n) + 1j * rng.standard_normal(n)).astype(np.complex64)
+        for f, a in lines:
+            x += (a * np.exp(2j * np.pi * (f * t + rng.random()))).astype(np.complex64)
+        return x
+
+    def grid(sp, amp, off=12e3):
+        return [(k * sp + off, amp) for k in range(-int(1.15e6 // sp), int(1.15e6 // sp) + 1)]
+
+    cases = [
+        ("32 k comb, both parities, declared 32 k", [(f, a * (1.17 if i % 2 else 0.85)) for i, (f, a) in enumerate(grid(32e3, 0.03))], 32e3, True),
+        ("odd-only (64 k spacing), declared 32 k", grid(64e3, 0.04), 32e3, True),
+        ("8 k comb, declared 32 k", grid(8e3, 0.015), 32e3, False),
+        ("16 k comb, declared 32 k", grid(16e3, 0.02), 32e3, False),
+        ("32 k comb, declared 25 k", grid(32e3, 0.03), 25e3, False),
+        ("noise and three carriers, no comb", [(-417e3, 0.5), (103e3, 0.3), (777e3, 0.2)], 32e3, False),
+        ("twelve carriers, no comb (the notch takes 8)", [(f, 0.3) for f in np.linspace(-1.05e6, 1.03e6, 12) + 1234.0], 32e3, False),
+    ]
+    bad = 0
+    for name, lines, declared, want in cases:
+        rows, best, dec, ok = verify(cap(lines), fs, declared)
+        _, why = verdict(rows, declared)
+        flag = "ok  " if ok == want else "FAIL"; bad += ok != want
+        print(f"  {flag} {name}: " + " ".join(f"{c/1e3:g}k {s:+.1f}" for c, s in rows) + f" -> {'CONFIRMED' if ok else 'NOT'} ({why})")
+    # the record that exposed the dead rule (Survey, LonSky rtl-BBG1, 55.020 MHz, 2027-01-01 18:50Z)
+    lonsky = [(8e3, 32.26), (12.5e3, 20.65), (16e3, 32.23), (25e3, 20.73), (32e3, 32.24), (50e3, 20.74), (64e3, 30.39), (100e3, 21.26)]
+    ok, why = verdict(lonsky, 32e3); bad += not ok
+    print(f"  {'ok  ' if ok else 'FAIL'} the LonSky 2027-01-01 table -> {'CONFIRMED' if ok else 'NOT'} ({why})")
+    if bad:
+        sys.exit(f"  SELFTEST FAILED: {bad} case(s)")
+    print("  selftest passed")
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("npy"); ap.add_argument("--rate", type=float, default=2.4e6)
+    ap.add_argument("npy", nargs="?"); ap.add_argument("--rate", type=float, default=2.4e6)
     ap.add_argument("--declared", type=float, default=32000.0)
+    ap.add_argument("--selftest", action="store_true")
     A = ap.parse_args()
+    if A.selftest:
+        selftest(); sys.exit(0)
+    if not A.npy:
+        ap.error("give a .npy capture, or --selftest")
     x = np.load(A.npy)
     rows, best, dec, ok = verify(x, A.rate, A.declared)
     for c, s in rows:
@@ -101,6 +193,7 @@ if __name__ == "__main__":
         print(f"  {c/1000:8.2f} kHz  {s:+7.2f} dB{tag}")
     print(f"\n  best = {best[0]/1000:g} kHz at {best[1]:+.2f} dB; declared "
           f"{A.declared/1000:g} kHz at {dec:+.2f} dB")
+    _, why = verdict(rows, A.declared)
     if not ok:
-        sys.exit("  VERDICT: the RF does NOT confirm the declared comb frequency")
-    print("  VERDICT: RF confirms the declared comb frequency")
+        sys.exit(f"  VERDICT: the RF does NOT confirm the declared comb frequency: {why}")
+    print(f"  VERDICT: RF confirms the comb at the {why}")
