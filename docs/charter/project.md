@@ -45,7 +45,7 @@ Our research is constrained by several factors:
 * Clocks will be hosted by “Friends of Bob”
 * All work must be open source
 * Any hardware designs must work worldwide, though signal ledgers will differ by metro and region
-* Our performance target for prototype clocks is 20 ns RMS accuracy to UTC via GPS for both local and remote GNSS classes
+* Our performance target for prototype clocks is 20 ns RMS accuracy to UTC via GPS whether its dominant time source is its own GNSS or GNSS time transfer over SoOP
 
 ## Hardware Components and Architecture
 
@@ -82,7 +82,7 @@ Someday, Bob has to think harder about distinctions like sky-view or not, contri
 
 ## Time source provenance
 
-Every BBG clock tracks the provenance of each time source in its ensemble and reports it, using the PTP clockClass tiers already decided — local GNSS · remote GNSS · remote holdover · local holdover — rather than NTP-style strata, because provenance and accuracy are independent here: a remote holdover can be more accurate than a local one. Foundations that owe nothing to each other are what make agreement meaningful: NTS-authenticated NTP from public servers, the clock's own GNSS observations, GNSS observations relayed by other BBG clocks, and government time broadcasts (LF: eLoran, WWVB, DCF77, MSF; HF: WWV). Agreement across sources that share no infrastructure raises confidence; agreement among sources that all descend from GPS does not, and a BBG clock must know which case it is in.
+Every BBG clock tracks the provenance of each source in its ensemble and reports it as a weighted, ordered list: for each source, how it reaches UTC (the clock's own GNSS; GNSS time transfer over SoOP from other BBG clocks; a government time broadcast; BPS; a feed from a national metrology institute; NTS), how old that tie is, and its present weight for time and for frequency. Confidence is continuous: fresh observations raise it, and it decays as a source, or that source's tie to UTC, goes stale. Having had GNSS is one way for a clock to reach GNSS-quality confidence, not the only one. The heaviest sources in the list are the clock's dominant time source and dominant frequency source. Named classes (local GNSS · network GNSS · network holdover · local holdover) and PTP clockClass values are labels derived from the list, not states the clock is in, and neither a metro nor a network daemon has a state. We report provenance rather than NTP-style strata because provenance and accuracy are independent here: a source reached through the network can be more accurate than a local one. Confidence is not integrity: a source that disagrees with independent sources beyond its bound is refused by name, whatever confidence it claims. Foundations that owe nothing to each other are what make agreement meaningful: NTS-authenticated NTP from public servers, the clock's own GNSS observations, GNSS observations relayed by other BBG clocks, and government time broadcasts (LF: eLoran, WWVB, DCF77, MSF; HF: WWV). Agreement across sources that share no infrastructure raises confidence; agreement among sources that all descend from GPS does not, and a BBG clock must know which case it is in.
 
 ## Framing — how we position the work relative to others
 
