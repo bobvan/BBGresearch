@@ -92,7 +92,7 @@ Every BBG clock tracks the provenance of each source in its ensemble and reports
 
 - **BPS versus BBG:** BPS (NAB, ATSC 3.0) carries a purpose-built UTC-traceable timing signal; BBG timestamps *existing* broadcast signals of opportunity with a calibrated cheap receiver and moves the time over the Internet. Complementary, not competing. It's theoretically possible that BPS signals could feed into BBG clocks.
 
-- **Timing and positioning are separate budgets.** A source can be excellent for time and weak for position (co-sited full-power TV is a singular geometry; scattered LPTV supplies the HDOP).
+- **Timing and positioning are separate budgets.** A source can be excellent for time and weak for position (co-sited full-power TV is a singular geometry, and in Chicago most low-power TV transmits from the same buildings; the suburban FM main sites and NOAA weather radio supply the HDOP).
 
 - Our novelty is **engineering assembly, not invention** (Bob, 2026-09-19): VLBI's calibration comb, fibre metrology's coarse/fine ladder and GNSS metrology's injection-plus-pulse, assembled so that receivers with no timebase can timestamp signals they did not generate. Prior art is cited, not claimed.
 
