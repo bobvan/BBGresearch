@@ -43,7 +43,7 @@ VERSION = "2026-12-29-selfref"
 # SELF-DERIVED (2026-12-29): bbgnd's n_clocks counts the clocks with observations of that channel in its last 16 slots
 # (bbgnd.solve: sl >= keep[-1] - 15, 240 s slots), so a ONE-clock SigNetCorr is self-derived exactly when THIS clock's own
 # GNSS-good observations of that channel fall inside that span.  One slot of margin.
-RECENT_S = 17 * 240.0
+RECENT_S = R.RECENT_S               # shared with bbgnd via rtcm1313 (Survey, 2027-01-02): (RECENT_SLOTS+1)*SLOT_S = 17*240
 H = 15625.0
 GPS_EPOCH_UNIX, GPS_UTC = 315964800, 18
 GOOD = ("LOCKED", "ACQUIRING", "STEADY", "ACQUIRE")   # executive modes steering from GNSS (old names: bbgld before 06m)
