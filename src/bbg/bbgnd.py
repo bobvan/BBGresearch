@@ -103,8 +103,12 @@ def puller(caster, mount):
 
 
 # ------------------------------------------------------------------ which observations may define a SigNetCorr
-GOOD_PHASES = ("LOCKED", "ACQUIRING", "STEADY", "ACQUIRE")   # executive MODES in which the clock steers from its own GNSS
-                                                               # (old names kept: phase histories recorded before the rename)
+GOOD_PHASES = ("LOCKED", "STEADY")      # executive MODES in which the clock's PHC is ON its own GNSS (STEADY: histories
+                                        # recorded before the rename).  ACQUIRING REMOVED 2027-01-02 (Survey; MEASURED):
+                                        # after MadHat's 12-30 watchdog reboot its bbgld sat in ACQUIRING for 10.3 h with the
+                                        # PHC ~10 us off in a +-1.5 ppm limit cycle, its exchange kept shipping (465 OBS rows),
+                                        # and bbgnd counted it in 88/143 ch19 window solves.  ACQUIRING means converging, not
+                                        # converged; rate-only use can come with the confidence design.
 PHASE_HIST = {}                         # clock -> [(t, phase)] on change, from heartbeats; persisted in the cache
 EXCLUDE = {}                            # clock -> [(t0, t1)] explicit windows (e.g. a CALIBRATE free-run before history began)
 CACHE = [None]
@@ -204,7 +208,7 @@ def mark_producer_ok(producer, t_gps_ns):
     """The mark desk's producer gate (Survey, 2026-12-29; the lead's request): may a MARK stamped t_gps_ns (the producer's
     PHC, TAI since 1970, marks_now_ns) help define a SigClock?  -> (ok, why).  Only if the producer's heartbeat mode AT THE
     MARK'S OWN TIME (never the time it is ingested or replayed) is one in which it steers its PHC from its own GNSS.
-    Refused: inside an explicit exclusion; a mode outside GOOD_PHASES (HOLDOVER, CALIBRATING, '?'); and NO recorded mode at
+    Refused: inside an explicit exclusion; a mode outside GOOD_PHASES (ACQUIRING, HOLDOVER, CALIBRATING, '?'); and NO recorded mode at
     or before the mark, because "unknown" is what let MadHat's free-running marks through from 2026-12-23 17:03:54Z: the
     desk had no gate at all, while gnss_good on the PN511 path dropped the same clock's observations by this history.
     Bound, partly closed 2027-01-01 (hb_covered): a clock whose heartbeats STOP while its marks keep arriving kept its last
@@ -360,7 +364,7 @@ def run_filter(a, data, stats, end_slot):
         for site in [a.ref] + [x for x in data if x != a.ref]:
             if s in data[site]:
                 _, n, g = f.update(site, data[site][s]); gated += g; nobs += n
-    recent = {ch: sorted({n for n, d in data.items() for sl in d if sl >= keep[-1] - 15 and ch in d[sl]}) for ch in chans}
+    recent = {ch: sorted({n for n, d in data.items() for sl in d if sl >= keep[-1] - (R.RECENT_SLOTS - 1) and ch in d[sl]}) for ch in chans}
     return {"f": f, "chans": chans, "keep": keep, "t0": t0, "prior": prior, "data": data, "nobs": nobs, "gated": gated,
             "recent": recent}
 
@@ -522,7 +526,7 @@ function render(s){
   const pill=ok?'<span class="pill ok">live</span>':(c.error?`<span class="pill bad">down</span>`:'<span class="pill warn">stale</span>');
   return `<tr><td class=nm>${c.name}${c.error&&!ok?`<span class=sub>${c.error}</span>`:''}</td><td class=nm>${(s.sites||{})[c.mount]||(s.sites||{})[c.name]||''}</td>
   <td>${pill}</td><td>${age(a)}</td><td>${f(c.latency_ms,0)} ms</td><td class=nm>${c.mode||c.phase||'&mdash;'}</td>
-  <td>${['LOCKED','ACQUIRING','STEADY','ACQUIRE'].includes(c.mode||c.phase)?'<span class="pill ok">yes</span>':'<span class="pill warn">no &middot; not on GNSS</span>'}</td>
+  <td>${['LOCKED','STEADY'].includes(c.mode||c.phase)?'<span class="pill ok">yes</span>':'<span class="pill warn">no &middot; not on GNSS</span>'}</td>
   <td>${c.extint_age_s===undefined?'&mdash;':f(c.extint_age_s,1)+' s'}</td><td>${c.arms??'&mdash;'}</td><td class=un>${c.code||''}</td></tr>`}).join('')
   ||'<tr><td colspan=10 class=un>no clocks heard yet</td></tr>';
  st.textContent=live+' of '+cl.length+' clocks live'; st.className='pill '+(live&&live==cl.length?'ok':'warn');
@@ -738,7 +742,9 @@ def _selftest_mark_gate():
     desk rebuilt by replay), against mark_producer_ok and the PHASE_HIST it reads.  The replay runs NOW, and the cases are built
     so a gate that looked at the producer's mode NOW instead of at each mark's time fails both ways: MadHat is LOCKED now but
     was in HOLDOVER for four hours of its cached marks (a now-gate takes them), and NewHat is in HOLDOVER now but was LOCKED
-    for nine hours of its marks (a now-gate refuses them).  TimeHat has no heartbeat history at all: refused, not assumed good.
+    for most of its marks (a now-gate refuses them).  NewHat also spent its first hour in ACQUIRING, whose marks must be
+    refused (2027-01-02: ACQUIRING is out of GOOD_PHASES -- converging is not converged, the MadHat 12-30 window).
+    TimeHat has no heartbeat history at all: refused, not assumed good.
     CONTROL: the same cache with both producers LOCKED throughout refuses nothing."""
     import tempfile, shutil, random
     from fractions import Fraction
@@ -772,19 +778,21 @@ def _selftest_mark_gate():
             if os.path.exists(ev): os.remove(ev)                 # the one file this test made under its own mkdtemp
             d = start_marks(cfg, cache)
             return d, {p: [t for t, _, _ in d.sc["HD-T"].tracks[p].seg] if p in d.sc["HD-T"].tracks else [] for p in ("MadHat", "NewHat", "TimeHat")}
-        HO0, HO1, NH0 = 7.1, 3.1, 1.1                           # mode changes 6 min off the 20-min mark grid: no mark on a boundary
-        phases({"MadHat": [(11, "LOCKED"), (HO0, "HOLDOVER"), (HO1, "LOCKED")], "NewHat": [(11, "LOCKED"), (NH0, "HOLDOVER")]})
+        HO0, HO1, NH0, AC0 = 7.1, 3.1, 1.1, 9.1                 # mode changes 6 min off the 20-min mark grid: no mark on a boundary
+        phases({"MadHat": [(11, "LOCKED"), (HO0, "HOLDOVER"), (HO1, "LOCKED")], "NewHat": [(11, "ACQUIRING"), (AC0, "LOCKED"), (NH0, "HOLDOVER")]})
         d, seg = run()
         u = lambda t: now_u - (t / 1e9 - TAI_MINUS_UTC)          # a mark's age in seconds, on bbgnd's clock
         n_mh_hold = sum(1 for h in hours if HO1 < h <= HO0); n_nh_hold = sum(1 for h in hours if h <= NH0)
+        n_nh_acq = sum(1 for h in hours if h > AC0)
         assert seg["MadHat"] and all(not (HO1 * H < u(t) <= HO0 * H) for t in seg["MadHat"]), "MadHat's HOLDOVER-era marks were taken"
         assert d.last_t[("HD-T", "MadHat")] == now_m - int(min(hours) * H * 10 ** 9), "MadHat's last LOCKED mark is its last accepted"
         assert not seg["TimeHat"], "a producer with no heartbeat history was taken"
-        assert d.counts["refused"] == n_mh_hold + n_nh_hold + len(hours), (dict(d.counts), n_mh_hold, n_nh_hold)
+        assert d.counts["refused"] == n_mh_hold + n_nh_hold + n_nh_acq + len(hours), (dict(d.counts), n_mh_hold, n_nh_hold, n_nh_acq)
         nh_taken = [u(t) for t in seg["NewHat"]]
-        assert len(nh_taken) >= 1 and all(a > NH0 * H for a in nh_taken), "NewHat's LOCKED-era marks must pass though it is in HOLDOVER now"
+        assert len(nh_taken) >= 1 and all(NH0 * H < a < AC0 * H for a in nh_taken), "NewHat's LOCKED-era marks must pass though it is in HOLDOVER now; its ACQUIRING-era marks must not"
         acc = d.counts["first"] + d.counts["confirm"] + d.counts["step_candidate"] + d.counts["step_confirmed"] + d.counts["step_candidate_replaced"]
-        assert acc == 2 * len(hours) - n_mh_hold - n_nh_hold, (dict(d.counts), acc)
+        assert acc == 2 * len(hours) - n_mh_hold - n_nh_hold - n_nh_acq, (dict(d.counts), acc)
+        g = mark_producer_ok("NewHat", mk("NewHat", 9.5, 0)["t_gps_ns"]); assert not g[0] and "mode ACQUIRING" in g[1], g
         g = mark_producer_ok("MadHat", mk("MadHat", 5, 0)["t_gps_ns"]); assert not g[0] and "mode HOLDOVER" in g[1], g
         g = mark_producer_ok("TimeHat", mk("TimeHat", 5, 0)["t_gps_ns"]); assert not g[0] and "no heartbeat mode" in g[1], g
         g = mark_producer_ok("madhat", mk("MadHat", 2, 0)["t_gps_ns"]); assert g[0], g          # the key matches case-insensitively
@@ -798,6 +806,7 @@ def _selftest_mark_gate():
         shutil.rmtree(cache)                                     # only the directory this test made (mkdtemp above)
     print(f"mark gate selftest OK -- through start_marks' replay at NOW: MadHat's {n_mh_hold} HOLDOVER-era marks refused though it "
           f"is LOCKED now, NewHat's LOCKED-era marks taken though it is in HOLDOVER now ({n_nh_hold} of its later ones refused), "
+          f"NewHat's {n_nh_acq} ACQUIRING-era marks refused (converging is not converged), "
           f"TimeHat with no heartbeat history refused ({len(hours)}); the same cache LOCKED throughout refuses only TimeHat", flush=True)
 
 

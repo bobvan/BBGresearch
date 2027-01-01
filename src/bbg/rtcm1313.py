@@ -7,6 +7,14 @@ Sub-types (docs/design/inter-clock-exchange-over-ntrip.md §3): 1 BBG-OBS, 2 BBG
 Bodies are fixed-layout big-endian (struct), version-tagged, parsed by us -- pyrtcm returns type + raw payload, which is
 all we rely on (PePPAR-Fix's production pattern).  Positions are never encoded (a NEVER row).
 """
+
+# Shared "recent" span (Survey, 2027-01-02; one constant, two importers, so the producer side and the consumer side
+# cannot drift apart).  A clock is CURRENTLY CONTRIBUTING to a SigNetCorr (counts in n_clocks, appears in used_clocks)
+# if it observed the channel within the last RECENT_SLOTS solve slots; bbgad_signet's self-derived rule asks the same
+# question from the consumer side with one slot of slack.  bbgnd.py and bbgad_signet.py import these.
+SLOT_S = 240.0
+RECENT_SLOTS = 16
+RECENT_S = (RECENT_SLOTS + 1) * SLOT_S
 import json, math, struct
 
 MSG = 1313
