@@ -395,7 +395,8 @@ anything before 2026-09-22 is NewHat, and between 09-22 and 09-27 is MadHat.
 - **Sites — the FoB scheme** — observation sites are named **FoB*n*** ("Friend of Bob"), numbered as
   they join, so any measurement can name where it was taken. **FoB0** = the lab here — the reference
   site and current home of the bench, sky-view GNSS via the GNSSDO+. **FoB1** = the first remote
-  observation site, where **MadHat** will deploy. The two-node common-view and in-place-commissioning
+  observation site, where ~~**MadHat** will deploy~~ **NewHat** is deployed. ⚠ *Corrected 2027-01-02 (Bob): NewHat, not
+  MadHat, went to FoB1; Bob's current plan is for MadHat to stay on the bench at FoB0 for ad hoc testing.* The two-node common-view and in-place-commissioning
   work (`docs/design/indoor-commissioning-alternatives.md`) is FoB0 ↔ FoB1. ⚠ The **names and roles**
   are publishable; a site's physical **location is NOT** — a deployed site is a private residence, and
   positions are a NEVER row (CLAUDE.md publishing policy). Refer to a site by its label, never by
